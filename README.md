@@ -6,9 +6,6 @@ English | [简体中文](./README-zh.md)
 
 
 ```bash
-# clone the project
-git clone https://github.com/ai-paper.git
-
 # enter the project directory
 cd ai-paper
 

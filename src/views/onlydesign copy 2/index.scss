@@ -1,0 +1,417 @@
+.payroll-permission-page {
+  min-height: 100vh;
+  background: transparent;
+  background-size: 20px 20px;
+  padding: 24px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Helvetica, Arial,
+    sans-serif;
+}
+
+.payroll-permission-page .page-header {
+  margin-bottom: 24px;
+}
+
+.payroll-permission-page .page-header .header-content {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.payroll-permission-page .page-header .header-content .page-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.payroll-permission-page .page-header .header-content .page-title .role-tag {
+  background: #f3e8ff;
+  border: 1px solid #d1b3ff;
+  color: #8b5cf6;
+  padding: 4px 12px;
+  border-radius: 4px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.payroll-permission-page .page-header .header-content .page-title .title-text {
+  font-size: 20px;
+  font-weight: 600;
+  color: #333;
+}
+
+.payroll-permission-page .page-header .header-content .permission-switch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.payroll-permission-page
+  .page-header
+  .header-content
+  .permission-switch
+  .switch-label {
+  font-size: 14px;
+  color: #888d9b;
+  line-height: 1.5;
+  text-align: right;
+}
+
+.payroll-permission-page
+  .page-header
+  .header-content
+  .permission-switch
+  .switch-status {
+  font-size: 14px;
+  color: #888d9b;
+  min-width: 50px;
+}
+
+.payroll-permission-page .main-content {
+  width: 100%;
+}
+
+.payroll-permission-page .permission-section {
+  border-radius: 16px;
+  border: 1px solid #ccc;
+  background: #fff;
+  margin-bottom: 24px;
+  overflow: hidden;
+}
+
+.payroll-permission-page .permission-section .section-header {
+  display: flex;
+  align-items: center;
+  padding: 20px 24px;
+}
+
+.payroll-permission-page .permission-section .section-header .red-bar {
+  width: 4px;
+  height: 24px;
+  background: #ff4757;
+  margin-right: 12px;
+  border-radius: 16px;
+}
+
+.payroll-permission-page .permission-section .section-header .section-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: #1f2229;
+  margin: 0;
+}
+
+.payroll-permission-page .permission-section .section-content {
+  padding: 24px;
+  padding-top: 10px;
+}
+
+.payroll-permission-page .permission-section .section-content .info-tip {
+  display: flex;
+  align-items: flex-start;
+  margin-bottom: 20px;
+}
+
+.payroll-permission-page
+  .permission-section
+  .section-content
+  .info-tip
+  .info-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  background: #ffa940;
+  color: #fff;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: bold;
+  margin-right: 8px;
+  flex-shrink: 0;
+}
+
+.payroll-permission-page
+  .permission-section
+  .section-content
+  .info-tip
+  .tip-text {
+  font-size: 14px;
+  color: #888d9b;
+  line-height: 1.5;
+}
+
+.payroll-permission-page
+  .permission-section
+  .section-content
+  .permission-options
+  .option-group {
+  margin-bottom: 16px;
+}
+
+.payroll-permission-page
+  .permission-section
+  .section-content
+  .permission-options
+  .option-group
+  .inline-options {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.payroll-permission-page
+  .permission-section
+  .section-content
+  .permission-options
+  .option-group
+  .inline-options
+  .radio-option {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 390px;
+  height: 58px;
+  padding: 0 16px;
+  border: 1px solid #d9d9d9;
+  border-radius: 16px;
+  background: #fff;
+  cursor: pointer;
+  transition: all 0.3s;
+  position: relative;
+}
+
+.payroll-permission-page
+  .permission-section
+  .section-content
+  .permission-options
+  .option-group
+  .inline-options
+  .radio-option
+  .option-text {
+  font-size: 16px;
+  color: #888d9b;
+  font-weight: 500;
+}
+
+.payroll-permission-page
+  .permission-section
+  .section-content
+  .permission-options
+  .option-group
+  .inline-options
+  .radio-option
+  .option-check {
+  color: #ff4757;
+  font-size: 14px;
+}
+
+.payroll-permission-page
+  .permission-section
+  .section-content
+  .permission-options
+  .option-group
+  .inline-options
+  .radio-option:hover {
+  border-color: #ff4757;
+}
+
+.payroll-permission-page
+  .permission-section
+  .section-content
+  .permission-options
+  .option-group
+  .inline-options
+  .radio-option.selected {
+  border-color: #ff4757;
+  background: #fff5f5;
+  box-shadow: 0 2px 8px rgba(255, 71, 87, 0.1);
+}
+
+.payroll-permission-page
+  .permission-section
+  .section-content
+  .permission-options
+  .option-group
+  .inline-options
+  .radio-option.selected
+  .option-text {
+  color: #1f2229;
+  font-weight: 600;
+}
+
+.payroll-permission-page
+  .permission-section
+  .section-content
+  .permission-options
+  .option-group
+  .inline-options
+  .radio-option.selected::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 0;
+  height: 0;
+  border-left: 40px solid transparent;
+  border-top: 40px solid #ff4757;
+  border-radius: 0 16px 0 0;
+}
+
+.payroll-permission-page
+  .permission-section
+  .section-content
+  .permission-options
+  .option-group
+  .inline-options
+  .radio-option.selected::before {
+  content: "✓";
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  color: #fff;
+  font-size: 18px;
+  font-weight: bold;
+  z-index: 1;
+}
+
+.payroll-permission-page
+  .permission-section
+  .section-content
+  .permission-options
+  .option-group
+  .inline-options
+  .radio-option.disabled {
+  background: #f5f7fa;
+  border-color: #e4e7ed;
+  cursor: not-allowed;
+}
+
+.payroll-permission-page
+  .permission-section
+  .section-content
+  .permission-options
+  .option-group
+  .inline-options
+  .radio-option.disabled
+  .option-text {
+  color: #c0c4cc;
+}
+
+.payroll-permission-page
+  .permission-section
+  .section-content
+  .permission-options
+  .option-group
+  .inline-options
+  .radio-option.disabled:hover {
+  border-color: #e4e7ed;
+}
+
+.payroll-permission-page
+  .permission-section
+  .section-content
+  .issuance-methods
+  .method-text {
+  font-size: 14px;
+  color: #333;
+  line-height: 1.6;
+  margin-bottom: 8px;
+}
+
+.payroll-permission-page
+  .permission-section
+  .section-content
+  .issuance-methods
+  .method-text
+  .method-label {
+  display: inline-block;
+  width: 170px;
+  color: #888d9b;
+}
+
+.payroll-permission-page .floating-buttons {
+  position: fixed;
+  bottom: 50px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 16px;
+  z-index: 1000;
+}
+
+.payroll-permission-page .floating-buttons .reset-btn {
+  padding: 12px 32px;
+  font-size: 16px;
+  border-radius: 20px;
+  cursor: pointer;
+  transition: all 0.3s;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
+  border: 1px solid #d9d9d9;
+  background: #fff;
+  color: #333;
+}
+
+.payroll-permission-page .floating-buttons .reset-btn:hover {
+  border-color: #ff4757;
+  color: #ff4757;
+}
+
+.payroll-permission-page .floating-buttons .save-btn {
+  padding: 12px 32px;
+  font-size: 16px;
+  border-radius: 20px;
+  cursor: pointer;
+  transition: all 0.3s;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
+  background: #ff4757;
+  border: 1px solid #ff4757;
+  color: #fff;
+}
+
+.payroll-permission-page .floating-buttons .save-btn:hover {
+  background: #ff3742;
+  border-color: #ff3742;
+}
+
+::v-deep.el-switch .el-switch__core {
+  border-color: #ddd;
+  width: 50px;
+  border-radius: 20px;
+  height: 24px;
+}
+
+::v-deep.el-switch .el-switch__core:after {
+  width: 20px;
+  height: 20px;
+}
+
+::v-deep.el-switch.is-checked.el-switch__core {
+  background-color: #ff4757;
+  border-color: #ff4757;
+}
+
+::v-deep.el-switch.is-checked.el-switch__core::after {
+  left: 100%;
+  margin-left: -21px;
+}
+
+::v-deep.el-radio .el-radio__input.is-checked.el-radio__inner {
+  background-color: #ff4757;
+  border-color: #ff4757;
+}
+
+::v-deep.el-radio .el-radio__input.is-checked + .el-radio__label {
+  color: #ff4757;
+}
+
+::v-deep.el-select .el-input__inner:focus {
+  border-color: #ff4757;
+}
+
+::v-deep.el-select-dropdown__item.selected {
+  color: #ff4757;
+  font-weight: 600;
+}

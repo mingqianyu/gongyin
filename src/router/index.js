@@ -22,6 +22,38 @@ export const constantRoutes = [
     },
   },
   {
+    path: "/login/dispute",
+    component: () => import("@/views/login/争议诉讼/index"),
+    hidden: true,
+    meta: {
+      id: "0-1",
+    },
+  },
+  {
+    path: "/login/dispute/detail/:id",
+    component: () => import("@/views/login/争议诉讼/detail"),
+    hidden: true,
+    meta: {
+      id: "0-2",
+    },
+  },
+  {
+    path: "/login/inquiry",
+    component: () => import("@/views/login/个税询证/index.vue"),
+    hidden: true,
+    meta: {
+      id: "0-3",
+    },
+  },
+  {
+    path: "/login/inquiry/detail/:id",
+    component: () => import("@/views/login/个税询证/detail"),
+    hidden: true,
+    meta: {
+      id: "0-4",
+    },
+  },
+  {
     path: "/404",
     component: () => import("@/views/404"),
     hidden: true,
@@ -434,6 +466,14 @@ export const constantRoutes = [
       },
     ],
     hidden: true,
+  },
+  {
+    path: "/onlydesign",
+    component: () => import("@/views/onlydesign/index"),
+    hidden: true,
+    meta: {
+      id: "5",
+    },
   },
 ];
 

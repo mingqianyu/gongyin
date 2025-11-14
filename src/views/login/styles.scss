@@ -1,0 +1,105 @@
+// 权限范围展示区域
+.permission-header {
+  margin-bottom: 24px;
+
+  .permission-info {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+
+    .permission-label {
+      font-size: 18px;
+      font-weight: 600;
+      color: #1f2229;
+      margin-right: 16px;
+    }
+
+    .permission-status {
+      font-size: 16px;
+      color: #333;
+      margin-right: 24px;
+      flex: 1;
+    }
+
+    .permission-description {
+      font-size: 14px;
+      color: #888d9b;
+      margin-right: 24px;
+      flex: 2;
+      line-height: 1.5;
+    }
+
+    .config-btn {
+      background: #ff4757;
+      border-color: #ff4757;
+      border-radius: 8px;
+      padding: 10px 20px;
+      font-size: 14px;
+      font-weight: 500;
+
+      &:hover {
+        background: #ff3742;
+        border-color: #ff3742;
+      }
+    }
+  }
+}
+
+// 扣缴义务人列表区域
+.agent-list-section {
+  background: #fff;
+  border-radius: 16px;
+  border: 1px solid #e4e7ed;
+  overflow: hidden;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+
+  .section-header {
+    display: flex;
+    align-items: center;
+    padding: 20px 24px;
+    background: #fafafa;
+    border-bottom: 1px solid #e4e7ed;
+
+    .red-bar {
+      width: 4px;
+      height: 24px;
+      background: #ff4757;
+      margin-right: 12px;
+      border-radius: 16px;
+    }
+
+    .section-title {
+      font-size: 18px;
+      font-weight: 600;
+      color: #1f2229;
+      margin: 0;
+    }
+  }
+
+  .table-container {
+    padding: 24px;
+
+    .pagination-container {
+      margin-top: 24px;
+      display: flex;
+      justify-content: center;
+    }
+  }
+}
+
+// 树形选择区域
+.tree-section {
+  border: 1px solid #e4e7ed;
+  border-radius: 8px;
+  padding: 16px;
+  background: #fafafa;
+  max-height: 400px;
+  overflow-y: auto;
+}
+
+// 底部按钮区域
+.dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+}

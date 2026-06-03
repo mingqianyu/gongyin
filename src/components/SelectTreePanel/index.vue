@@ -132,11 +132,18 @@ export default {
   },
   watch: {
     visible(val) {
-      // 弹窗每次打开时重新初始化（清空上次状态、重新拉数据、清空校验错误）
-      if (val && this.useDialog) {
+      if (!this.useDialog) return
+      if (val) {
+        // 打开：重置外壳标志，触发 PanelBody 重新初始化（拉数据 + 预填）
         this.validateError = false
         this.confirmLoading = false
         this.$nextTick(() => this.$refs.body && this.$refs.body.initPanel())
+      } else {
+        // 关闭：清空所有交互状态，确保下次打开是干净的（覆盖取消/保存/X/外部 visible=false 四条路径）
+        // 关闭动画约 300ms，期间内容已淡出，同步清空用户感知不到状态闪烁
+        this.validateError = false
+        this.confirmLoading = false
+        if (this.$refs.body) this.$refs.body.reset()
       }
     }
   },

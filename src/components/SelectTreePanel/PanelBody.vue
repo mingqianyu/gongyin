@@ -240,9 +240,15 @@ export default {
       return this.selectedItems
     },
 
-    /** 对外暴露：清空所有选中状态 */
+    /**
+     * 对外暴露：清空面板所有交互状态（已选项 / 搜索关键词 / 筛选下拉 / 树勾选）
+     * 用于 Dialog 关闭时调用，确保下次打开是干净状态
+     */
     reset() {
       this.selectedItems = []
+      this.searchText = ''
+      this.filterClassManagerId = ''
+      this.filterPayStructure = ''
       if (this.$refs.tree) this.$refs.tree.setCheckedKeys([])
     },
 

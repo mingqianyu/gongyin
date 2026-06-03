@@ -17,41 +17,42 @@ export const constantRoutes = [
     path: "/login",
     component: () => import("@/views/login/index"),
     hidden: true,
+    redirect: "/login/demo",
     meta: {
       id: "0",
     },
-  },
-  {
-    path: "/login/dispute",
-    component: () => import("@/views/login/争议诉讼/index"),
-    hidden: true,
-    meta: {
-      id: "0-1",
-    },
-  },
-  {
-    path: "/login/dispute/detail/:id",
-    component: () => import("@/views/login/争议诉讼/detail"),
-    hidden: true,
-    meta: {
-      id: "0-2",
-    },
-  },
-  {
-    path: "/login/inquiry",
-    component: () => import("@/views/login/个税询证/index.vue"),
-    hidden: true,
-    meta: {
-      id: "0-3",
-    },
-  },
-  {
-    path: "/login/inquiry/detail/:id",
-    component: () => import("@/views/login/个税询证/detail"),
-    hidden: true,
-    meta: {
-      id: "0-4",
-    },
+    children: [
+      {
+        path: "demo",
+        component: () => import("@/views/login/demo/index"),
+        meta: { id: "0-0" },
+      },
+      {
+        path: "dispute",
+        component: () => import("@/views/login/争议诉讼/index"),
+        meta: { id: "0-1" },
+      },
+      {
+        path: "dispute/detail/:id",
+        component: () => import("@/views/login/争议诉讼/detail"),
+        meta: { id: "0-2" },
+      },
+      {
+        path: "inquiry",
+        component: () => import("@/views/login/个税询证/index.vue"),
+        meta: { id: "0-3" },
+      },
+      {
+        path: "inquiry/detail/:id",
+        component: () => import("@/views/login/个税询证/detail"),
+        meta: { id: "0-4" },
+      },
+      {
+        path: "permission",
+        component: () => import("@/views/login/个税权限/个税权限.vue"),
+        meta: { id: "0-5" },
+      },
+    ],
   },
   {
     path: "/404",
@@ -68,6 +69,23 @@ export const constantRoutes = [
     hidden: true,
     meta: {
       id: "2",
+    },
+  },
+  {
+    path: "/test-select",
+    component: () => import("@/views/test-select/index"),
+    hidden: true,
+    meta: {
+      id: "99",
+    },
+  },
+  {
+    // SelectTreePanel 组件使用说明 & 演示页（数据来源：mockData.js）
+    path: "/select-tree-demo",
+    component: () => import("@/views/select-tree-demo/index"),
+    hidden: true,
+    meta: {
+      id: "100",
     },
   },
   {

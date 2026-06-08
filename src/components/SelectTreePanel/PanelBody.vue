@@ -223,9 +223,10 @@ export default {
     // 0 表示禁用阈值，所有数据量都走异步（强制显示 loading）
     // 推荐值：30~80。慢设备调低（更早出现 loading），快设备调高（减少 loading 闪烁）
     asyncThreshold: { type: Number, default: ASYNC_THRESHOLD },
-    // 一键全选人数上限。超过则提示「上限为 N 人，请重新选择」并不执行
-    // 业务约定 1000 是为了避免一次性选过多人员导致后端处理超时
-    selectAllLimit: { type: Number, default: SELECT_ALL_LIMIT },
+    // 一键全选人数上限。> 0 时超过则提示「上限为 N 人，请重新选择」并不执行；
+    // 0 表示不限制（默认）—— 可选中当前筛选下的全部人员。
+    // 调用方仍可传正数自定义上限，避免一次性选过多人员导致后端处理超时。
+    selectAllLimit: { type: Number, default: 0 },
     // loading 最小持续时间（毫秒）。哪怕耗时操作 < 此值，loading 也会显示这么久
     // 目的：防止「闪一下就消失」让用户怀疑没点中按钮
     minLoadingDuration: { type: Number, default: MIN_LOADING_DURATION },
@@ -268,9 +269,13 @@ export default {
       return { children: "children", label: "name", disabled: "disabled" };
     },
     // ===== 新增（优化项 2 - 虚拟滚动）=====
-    // 是否启用虚拟滚动：已选项数 >= 阈值才启用，否则走原 v-for 全量渲染
+    // 是否启用虚拟滚动：仅「选人员模式」且已选项数 >= 阈值才启用，否则走原 v-for 全量渲染。
+    // 业务约定：选组织模式不启用（机构数量通常远小于人员，全量渲染足够流畅）。
     useVirtualScroll() {
-      return this.selectedItems.length >= this.virtualScrollThreshold;
+      return (
+        this.selectType === "person" &&
+        this.selectedItems.length >= this.virtualScrollThreshold
+      );
     },
     // 每行能容纳的卡片数（动态计算）。卡片宽度约 100px（含 gap），容器去掉左右 padding 20px
     // 兜底 1，避免容器宽度为 0 时除以 0
@@ -315,6 +320,14 @@ export default {
     this.$nextTick(() => this.measureViewport());
     window.addEventListener("resize", this.measureViewport);
   },
+  watch: {
+    // ===== 新增（优化项 2 - 虚拟滚动）=====
+    // 由普通渲染切到虚拟滚动的瞬间（如全选跨过 100 阈值），DOM 结构变化，
+    // nextTick 重测一次视口尺寸，确保 viewportHeight/containerWidth 是切换后的最新值。
+    useVirtualScroll(enabled) {
+      if (enabled) this.$nextTick(() => this.measureViewport());
+    },
+  },
   created() {
     // 创建防抖搜索（300ms）。
     // 必须在 created 阶段绑定（this 已可用），而不是放到 data —— 否则每个实例共享同一引用。
@@ -356,6 +369,10 @@ export default {
         ? new Set(this.initialData.map((item) => item.id))
         : new Set();
       this.loadData();
+      // ===== 新增（优化项 2 - 虚拟滚动）=====
+      // Dialog 打开时容器才有真实尺寸，初始化末尾补一次测量，
+      // 保证预填项跨过阈值时虚拟滚动的 viewportHeight/containerWidth 已就绪。
+      this.$nextTick(() => this.measureViewport());
     },
 
     /** 对外暴露：获取当前已选项（父组件 handleConfirm 时调用） */
@@ -601,7 +618,11 @@ export default {
       if (this.loading) return;
       const visiblePersons = this.getFilteredVisiblePersons();
       // 上限校验先做，不进 loading 路径
-      if (visiblePersons.length > this.selectAllLimit) {
+      // selectAllLimit > 0 时才校验上限；0 表示不限制，跳过校验可全选当前筛选下的全部人员
+      if (
+        this.selectAllLimit > 0 &&
+        visiblePersons.length > this.selectAllLimit
+      ) {
         this.$message.error(
           `一键全选人数支持上限为${this.selectAllLimit}人，请重新选择`
         );
@@ -677,6 +698,10 @@ export default {
         classManagerId: this.filterClassManagerId,
         payStructure: this.filterPayStructure,
       });
+      // ===== 新增（需求 2）=====
+      // 筛选后重算各组织的禁用状态：子树内无符合条件人员的组织禁用、不可勾选。
+      // 清空筛选时所有人员命中，组织自动恢复可选。
+      this.updateOrgDisabledByFilter();
     },
 
     /** 选组织模式搜索 */
@@ -845,6 +870,58 @@ export default {
     syncTreeCheckedKeys() {
       const ids = this.selectedItems.map((item) => item.id);
       this.$refs.tree.setCheckedKeys(ids);
+    },
+
+    /**
+     * ===== 新增（需求 2）=====
+     * 筛选后重算各组织的禁用状态：组织子树内无符合当前筛选条件的人员时，
+     * 该组织节点禁用、不可勾选；有匹配人员则恢复可选。
+     *
+     * 仅选人员模式生效。清空筛选时所有人员命中，组织自动全部恢复可选。
+     *
+     * 注意：
+     *   - 不移除已勾选人员（即便其所属组织被禁），仅控制组织复选框的可勾选状态
+     *   - edit-disabled 业务锁定项（disabledIdSet）保持锁定，不被筛选逻辑覆盖
+     *   - treeData 数组被 Object.freeze，但节点对象未冻结，$set 修改 disabled 正常生效
+     */
+    updateOrgDisabledByFilter() {
+      if (this.selectType !== "person") return;
+      // 当前筛选条件下匹配的人员 ID 集合（无筛选时为全部人员）
+      const matched = this.getFilteredVisiblePersons();
+      const matchedIdSet = new Set(matched.map((p) => p.id));
+      // 自底向上遍历，逐个 org 设置禁用状态
+      this.treeData.forEach((node) =>
+        this.computeOrgMatchAndDisable(node, matchedIdSet)
+      );
+    },
+
+    /**
+     * ===== 新增（需求 2）=====
+     * 递归计算节点子树内是否含匹配人员，并就地设置 org 节点的 disabled。
+     *
+     * @param {Object} node 当前节点
+     * @param {Set<string>} matchedIdSet 当前筛选下匹配的人员 ID 集合
+     * @returns {boolean} 该节点（子树）是否含匹配人员
+     */
+    computeOrgMatchAndDisable(node, matchedIdSet) {
+      // person 节点：是否命中当前筛选，作为父 org 是否有匹配人员的依据（不改 person 自身 disabled）
+      if (node.type === "person") {
+        return matchedIdSet.has(node.id);
+      }
+      // org 节点：必须递归所有子节点（不短路），确保每个子 org 的 disabled 都被设置
+      let hasMatch = false;
+      if (node.children) {
+        for (const child of node.children) {
+          if (this.computeOrgMatchAndDisable(child, matchedIdSet)) hasMatch = true;
+        }
+      }
+      // 子树内无匹配人员 → 禁用；有则可选
+      const shouldDisable = !hasMatch;
+      // 业务锁定项保持锁定，不被覆盖；其余节点差异判断后再 $set，避免无谓响应式触发
+      if (!this.disabledIdSet.has(node.id) && node.disabled !== shouldDisable) {
+        this.$set(node, "disabled", shouldDisable);
+      }
+      return hasMatch;
     },
 
     /** 获取当前筛选条件下可见的人员（用于一键全选） */
@@ -1032,6 +1109,33 @@ export default {
       return null;
     },
 
+    /**
+     * ===== 新增（优化项 2 - 虚拟滚动）=====
+     * 测量右侧已选列表容器的可视尺寸，写入 viewportHeight / containerWidth。
+     * clientHeight/clientWidth 不含滚动条、含 padding，正好作为虚拟滚动的视口基准。
+     *
+     * 调用时机：
+     *   1. mounted 后（嵌入式模式容器已就绪）
+     *   2. initPanel 末尾 $nextTick（Dialog 打开时容器才有真实尺寸）
+     *   3. useVirtualScroll 由 false→true 时（首次切到虚拟滚动 DOM 结构）
+     *   4. window resize 时（容器宽高变化需重算每行卡片数）
+     */
+    measureViewport() {
+      const el = this.$refs.selectedList;
+      if (!el) return;
+      this.viewportHeight = el.clientHeight;
+      this.containerWidth = el.clientWidth;
+    },
+
+    /**
+     * ===== 新增（优化项 2 - 虚拟滚动）=====
+     * 已选列表滚动事件：更新 scrollTop，驱动 visibleRowStart/End 重算切片。
+     * 仅虚拟滚动模式下有实际意义（普通模式列表无需切片，scrollTop 不参与计算）。
+     */
+    onScroll(e) {
+      this.scrollTop = e.target.scrollTop;
+    },
+
     /** 抛出 change 事件给父组件（父组件据此清除 validateError、转发给外部调用方） */
     emitChange() {
       this.$emit("change", this.selectedItems);
@@ -1121,6 +1225,30 @@ export default {
   flex: 1;
   overflow-y: auto;
   padding: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 8px;
+  // 虚拟滚动模式：容器退化为普通块级滚动容器，
+  // 由内部 placeholder 撑高、slice 层负责卡片 flex 排版
+  &.is-virtual {
+    display: block;
+    position: relative;
+  }
+}
+// 占位层：用真实总高撑出滚动条（height 由 totalHeight 计算），
+// relative 让内部 absolute 的 slice 以它为定位基准
+.virtual-placeholder {
+  position: relative;
+  width: 100%;
+}
+// 切片层：只渲染可见行的卡片，translateY 把它定位到正确的滚动位置。
+// 自身用 flex + wrap + gap 复刻普通模式的卡片排版，行高与 totalHeight 的 40px 保持一致
+.virtual-slice {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
   display: flex;
   flex-wrap: wrap;
   align-content: flex-start;

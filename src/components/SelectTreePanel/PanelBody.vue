@@ -119,9 +119,49 @@
           <i class="el-icon-delete" /> 清空
         </el-button>
       </div>
-      <div class="selected-list">
-        <template v-for="item in selectedItems">
-          <div :key="item.id" class="selected-item">
+      <div
+        ref="selectedList"
+        class="selected-list"
+        :class="{ 'is-virtual': useVirtualScroll }"
+        @scroll="onScroll"
+      >
+        <!--
+          虚拟滚动模式（仅 person 且已选 >= virtualScrollThreshold 时启用）：
+          placeholder 用真实总高撑出滚动条，slice 层 translateY 定位只渲染可见行的卡片。
+          普通模式走下方 v-else 全量 v-for。
+        -->
+        <div
+          v-if="useVirtualScroll"
+          class="virtual-placeholder"
+          :style="{ height: totalHeight + 'px' }"
+        >
+          <div
+            class="virtual-slice"
+            :style="{ transform: 'translateY(' + visibleOffset + 'px)' }"
+          >
+            <div
+              v-for="item in visibleItems"
+              :key="item.id"
+              class="selected-item"
+            >
+              <div v-if="selectType === 'person'" class="avatar">
+                {{ item.name.substring(0, 1) }}
+              </div>
+              <span class="item-name">{{ item.name }}</span>
+              <i
+                v-if="!item.disabled"
+                class="el-icon-close"
+                @click="handleRemove(item)"
+              />
+            </div>
+          </div>
+        </div>
+        <template v-else>
+          <div
+            v-for="item in selectedItems"
+            :key="item.id"
+            class="selected-item"
+          >
             <div v-if="selectType === 'person'" class="avatar">
               {{ item.name.substring(0, 1) }}
             </div>

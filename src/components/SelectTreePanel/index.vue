@@ -99,6 +99,10 @@ export default {
     fetchApi: { type: Function, default: null },
     // 保存前校验函数，签名：(selectedItems) => Promise<boolean>。返回 false 阻断提交并显示提示
     validateApi: { type: Function, default: null },
+    // 下载处理函数，签名：(selectedItems) => void。
+    // 有值时点击「下载」优先调用此函数；同时始终 emit 'download' 保持向后兼容。
+    // 注意：downloadApi 与 @download 二者择一使用，避免下载逻辑被执行两次
+    downloadApi: { type: Function, default: null },
     // 最大可选数量，0 表示不限制
     maxCount: { type: Number, default: 0 },
     // 左侧筛选项配置（预留扩展）
@@ -186,9 +190,10 @@ export default {
       this.$emit('update:visible', false)
     },
 
-    /** 校验失败时点击下载详情（具体逻辑由调用方接管） */
+    /** 校验失败时点击下载详情：优先调用 downloadApi，同时 emit download 保持兼容 */
     handleDownload() {
       const selected = this.$refs.body ? this.$refs.body.getSelected() : []
+      if (this.downloadApi) this.downloadApi(selected)
       this.$emit('download', selected)
     },
 

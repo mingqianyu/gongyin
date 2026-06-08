@@ -55,6 +55,8 @@
         <li><strong>一键全选</strong>：仅选当前筛选后可见人员，上限 1000 人</li>
         <li><strong>编辑模式</strong>：<code>edit</code> 可改 / <code>edit-disabled</code> 锁定预填项</li>
         <li><strong>保存前校验</strong>：异步 validateApi，失败时显示红色提示 + 「下载」入口</li>
+        <li><strong>下载入口可注入</strong>：<code>downloadApi</code> prop 接收函数引用，点击下载时由父组件接管逻辑，同时兼容 <code>@download</code> 事件</li>
+        <li><strong>右侧虚拟滚动</strong>：已选列表超过 <code>virtualScrollThreshold</code>（默认 100）时自动启用虚拟滚动，仅 person 模式生效</li>
         <li><strong>两种渲染壳</strong>：<code>useDialog=true</code> 弹窗 / <code>useDialog=false</code> 嵌入式</li>
         <li><strong>筛选项可裁剪</strong>：<code>showPayStructure=false</code> 时隐藏计薪方式，剩余两项自动等分</li>
       </ul>
@@ -297,8 +299,8 @@ export default {
 
       <!-- 示例 5：保存前校验 -->
       <div class="example">
-        <h3 class="sub-title">示例 5：保存前校验 (validateApi)</h3>
-        <p class="hint">本例校验逻辑：选中人数必须 ≥ 2 人，否则左下角红色提示。点击「下载」会触发 @download。</p>
+        <h3 class="sub-title">示例 5：保存前校验 (validateApi + downloadApi)</h3>
+        <p class="hint">本例校验逻辑：选中人数必须 ≥ 2 人，否则左下角红色提示。点击「下载」通过 <code>:download-api</code> prop 传入函数引用（推荐方式，与 <code>@download</code> 事件二选一）。</p>
         <el-button
           type="danger"
           size="small"
@@ -314,8 +316,8 @@ export default {
           select-type="person"
           :fetch-api="fetchPersonTree"
           :validate-api="validateAtLeastTwo"
+          :download-api="handleDownload"
           @confirm="items => demo5.result = items"
-          @download="handleDownload"
         />
       </div>
 
@@ -473,9 +475,13 @@ export default {
         { name: 'title', type: 'String', default: "''", desc: '弹窗标题，为空时根据 selectType 自动设置' },
         { name: 'fetchApi', type: 'Function', default: 'null', desc: '数据源 (params) => Promise<TreeNode[]>，为空时用默认接口' },
         { name: 'validateApi', type: 'Function', default: 'null', desc: '保存前校验 (items) => Promise<boolean>，false 阻断' },
+        { name: 'downloadApi', type: 'Function', default: 'null', desc: '下载处理 (items) => void，传函数引用；与 @download 二选一' },
         { name: 'maxCount', type: 'Number', default: '0', desc: '最大可选数量，0 不限制' },
         { name: 'showPayStructure', type: 'Boolean', default: 'true', desc: '是否显示「计薪方式」筛选项，false 时另两项等分整行' },
-        { name: 'filters', type: 'Array', default: '[]', desc: '左侧筛选项配置（预留扩展）' }
+        { name: 'virtualScrollThreshold', type: 'Number', default: '100', desc: '已选列表虚拟滚动阈值，person 模式且 >= 此值时启用' },
+        { name: 'asyncThreshold', type: 'Number', default: '50', desc: '全选/清空异步阈值，>= 此值时走 loading 遮罩异步路径' },
+        { name: 'selectAllLimit', type: 'Number', default: '1000', desc: '一键全选人数上限，超过提示不执行' },
+        { name: 'minLoadingDuration', type: 'Number', default: '400', desc: 'loading 遮罩最短持续时间(ms)' }
       ],
       eventsTable: [
         { name: 'update:visible', params: '(Boolean)', desc: '弹窗关闭时（配合 .sync）' },
@@ -595,9 +601,9 @@ export default {
   :visible.sync="showDialog"
   select-type="person"
   :fetch-api="fetchPersonTree"
-  :validate-api="items => Promise.resolve(items.length >= 2)"
+  :validate-api="validateAtLeastTwo"
+  :download-api="handleDownload"
   @confirm="items => result = items"
-  @download="items => downloadDetail(items)"
 />`
       },
       demo6: {

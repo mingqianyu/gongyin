@@ -37,6 +37,8 @@ const whiteList = [
   "/main/integratedservices",
   "/main/aitools",
   "/main/reduceRepetition",
+  "/select-tree-demo",
+  "/test-select",
 ]; // no redirect whitelist
 // setToken("editor-token");
 router.beforeEach(async (to, from, next) => {

@@ -466,13 +466,13 @@ export default {
     },
 
     /**
-     * org 模式专用：递归剔除 person 节点，只保留 org 节点
+     * org 模式专用：递归剔除 person 节点，只保留组织节点（org / cus）
      * 注意：会修改传入的节点对象（children 被替换），但只在 loadData 中调用一次，且原数据已是 fetcher 返回的新对象，不会污染上游
      */
     stripPersons(nodes) {
       if (!nodes) return [];
       return nodes
-        .filter((n) => n.type === "org")
+        .filter((n) => this.isOrgNode(n))
         .map((n) => {
           if (n.children) n.children = this.stripPersons(n.children);
           return n;
@@ -811,12 +811,12 @@ export default {
     filterNode(value, data) {
       if (this.selectType === "org") {
         if (!value) return true;
-        return data.type === "org" && data.name.indexOf(value) !== -1;
+        return this.isOrgNode(data) && data.name.indexOf(value) !== -1;
       }
       const { text, classManagerId, payStructure } = value || {};
       if (!text && !classManagerId && !payStructure) return true;
-      // 组织节点始终保留（作为人员节点的容器）
-      if (data.type === "org") return true;
+      // 组织节点（org/cus）始终保留（作为人员节点的容器）
+      if (this.isOrgNode(data)) return true;
       const keywords = this.parseKeywords(text);
       const matchText =
         keywords.length === 0 ||
@@ -1102,11 +1102,11 @@ export default {
       return result;
     },
 
-    /** 获取所有下级组织 ID（不含人员） */
+    /** 获取所有下级组织 ID（不含人员，含 org/cus） */
     getAllDescendantOrgIds(node, result = []) {
       if (!node.children) return result;
       node.children.forEach((child) => {
-        if (child.type === "org") {
+        if (this.isOrgNode(child)) {
           result.push(child.id);
           this.getAllDescendantOrgIds(child, result);
         }
@@ -1131,7 +1131,7 @@ export default {
       const walk = (n) => {
         if (!n.children) return;
         for (const child of n.children) {
-          if (child.type === "org") {
+          if (this.isOrgNode(child)) {
             ids.add(child.id);
             this.$set(child, "disabled", true);
             walk(child);
@@ -1142,22 +1142,22 @@ export default {
       return ids;
     },
 
-    /** 禁用所有下级组织节点（仅设 disabled，不收集 ID；handleRemove 等场景仍在用） */
+    /** 禁用所有下级组织节点（org/cus，仅设 disabled，不收集 ID；handleRemove 等场景仍在用） */
     disableDescendants(node) {
       if (!node.children) return;
       node.children.forEach((child) => {
-        if (child.type === "org") {
+        if (this.isOrgNode(child)) {
           this.$set(child, "disabled", true);
           this.disableDescendants(child);
         }
       });
     },
 
-    /** 恢复指定节点的下级组织可选状态 */
+    /** 恢复指定节点的下级组织（org/cus）可选状态 */
     enableDescendants(node) {
       if (!node.children) return;
       node.children.forEach((child) => {
-        if (child.type === "org") {
+        if (this.isOrgNode(child)) {
           this.$set(child, "disabled", false);
           this.enableDescendants(child);
         }

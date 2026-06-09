@@ -188,12 +188,17 @@ import { getDefaultTreeList } from "./api";
 // 小数据量直接同步执行，避免无意义的 loading 闪烁
 // 超过此阈值的全选 / 清空动作走异步路径，配合 loading 遮罩
 const ASYNC_THRESHOLD = 50;
-// 一键全选人数上限（业务约定）
-const SELECT_ALL_LIMIT = 1000;
 // ===== 新增：loading 最小持续时间（毫秒）=====
 // 即使耗时操作执行得很快，也至少显示这么久的遮罩，确保用户能看到反馈
 // 避免「闪一下就消失」或「根本来不及绘制」的问题
 const MIN_LOADING_DURATION = 400;
+// ===== 新增（方案 2 - loading 判定按「树规模」而非「人数」）=====
+// 全选/清空真正的耗时点是 setCheckedKeys —— 它遍历「整棵树」更新每个节点的勾选态，
+// 耗时只与整树节点数相关，与本次新增/已选人数无关。
+// 因此是否显示 loading 应以整树节点数为准：>= 此值就走 loading 路径。
+// 默认 300：经验值，几百节点以内 setCheckedKeys 是毫秒级、无需遮罩；
+//          上千节点（如 3000 人场景）必然卡顿，必须用 loading 覆盖。
+const TREE_SIZE_THRESHOLD = 300;
 
 export default {
   name: "PanelBody",
@@ -230,6 +235,12 @@ export default {
     // loading 最小持续时间（毫秒）。哪怕耗时操作 < 此值，loading 也会显示这么久
     // 目的：防止「闪一下就消失」让用户怀疑没点中按钮
     minLoadingDuration: { type: Number, default: MIN_LOADING_DURATION },
+    // ===== 新增（方案 2 - 树规模阈值）=====
+    // 全选/清空是否走 loading 的判定阈值：整树节点数 >= 此值时强制走 loading 路径。
+    // 区别于 asyncThreshold（按人数判断，已不再用于 loading 开关）——
+    // 真正的耗时来自 setCheckedKeys 遍历整树，故按「树节点数」判断才准确。
+    // 0 表示禁用（永不因树规模走 loading，仅保留兜底逻辑）。
+    treeSizeThreshold: { type: Number, default: TREE_SIZE_THRESHOLD },
     // ===== 新增（优化项 2 - 虚拟滚动阈值）=====
     // 右侧已选列表的虚拟滚动启用阈值：selectedItems.length >= 此值时启用按行切片渲染
     // < 阈值仍走原 v-for 全量渲染（小数据量下虚拟滚动反而是负担）
@@ -428,7 +439,9 @@ export default {
         // 用 _ 前缀的普通属性挂在实例上，不进 Vue 响应式追踪，节省大数组的 defineProperty 开销。
         // person 模式才需要；org 模式 treeData 已被 stripPersons 去掉人员节点，缓存空数组即可。
         this._allPersons =
-          this.selectType === "person" ? this.flattenPersons(this.treeData) : [];
+          this.selectType === "person"
+            ? this.flattenPersons(this.treeData)
+            : [];
         this.totalPersonCount = this._allPersons.length;
         // ===== 新增（优化项 3 - Map 加速查找）=====
         // 构建节点 ID → 节点引用的 Map，把 findNodeById 从 O(n) 递归降为 O(1) 查找。
@@ -520,14 +533,39 @@ export default {
       });
     },
 
-    /** 树勾选事件入口，按 selectType 分发到对应处理函数 */
+    /**
+     * 判断节点是否为「组织节点」。
+     * 组织有两种 type：'org'（普通组织）和 'cus'（客户/特殊组织），二者都可勾选、都参与
+     * 禁用下级 / 搜索保留 / 剔除人员等组织逻辑。统一用此函数判断，避免散落硬编码漏掉 cus。
+     */
+    isOrgNode(node) {
+      return !!node && (node.type === "org" || node.type === "cus");
+    },
+
+    /**
+     * 树勾选事件入口，按 selectType 分发到对应处理函数。
+     *
+     * ===== 新增（点击组织节点统一 loading）=====
+     * 点击的是组织节点（org/cus）时：无论数据量大小都用 runWithLoading 包裹，
+     *   遮罩覆盖整个耗时操作（级联重建 + setCheckedKeys）。
+     *   person 模式下传 syncTreeNow=true，让 setCheckedKeys 同步执行、纳入 loading 计时。
+     * 点击人员叶子节点时：走原同步逻辑，行为不变（不显示 loading）。
+     */
     handleCheck(node, checkedInfo) {
-      if (this.selectType === "org") {
-        this.handleOrgCheck(node, checkedInfo);
+      const run = () => {
+        if (this.selectType === "org") {
+          this.handleOrgCheck(node, checkedInfo);
+        } else {
+          // 组织节点走 loading 路径时同步重置树勾选，使遮罩覆盖到操作真正完成
+          this.handlePersonCheck(node, checkedInfo, this.isOrgNode(node));
+        }
+        this.emitChange();
+      };
+      if (this.isOrgNode(node)) {
+        this.runWithLoading(run);
       } else {
-        this.handlePersonCheck(node, checkedInfo);
+        run();
       }
-      this.emitChange();
     },
 
     /**
@@ -554,7 +592,8 @@ export default {
       // 原实现：先 getAllDescendantOrgIds 拿 IDs（遍历 1 次），再 disableDescendants 设 disabled（遍历 1 次）
       // 现实现：collectAndDisableDescendantOrgs 一次遍历同时完成两件事，并返回 Set（O(1) 查询）
       // filter selectedItems 时用 Set.has 替代 Array.includes，O(m) → O(1)
-      const descendantIdSet = this.collectAndDisableDescendantOrgs(originalNode);
+      const descendantIdSet =
+        this.collectAndDisableDescendantOrgs(originalNode);
       this.selectedItems = this.selectedItems.filter(
         (item) => !descendantIdSet.has(item.id)
       );
@@ -573,8 +612,14 @@ export default {
      *   全量重建确保所有被级联勾选的人员都进 selectedItems，避免漏选。
      *
      * disabled 项保留：edit-disabled 模式下已选项不能被取消，需要单独保留
+     *
+     * @param {Object} node 触发勾选的节点
+     * @param {Object} checkedInfo vue-easy-tree 勾选信息
+     * @param {boolean} syncTreeNow 是否同步执行 syncTreeCheckedKeys：
+     *   - true（点击组织节点的 loading 路径）：同步执行，纳入 runWithLoading 计时，遮罩覆盖到完成
+     *   - false（点击人员叶子）：延后 $nextTick 静默执行，行为与原来一致
      */
-    handlePersonCheck(node, checkedInfo) {
+    handlePersonCheck(node, checkedInfo, syncTreeNow = false) {
       const checkedNodes = this.$refs.tree.getCheckedNodes();
       const personNodes = checkedNodes.filter((n) => n.type === "person");
       const disabledItems = this.selectedItems.filter((item) => item.disabled);
@@ -608,27 +653,32 @@ export default {
           disabled: false,
         }));
       this.selectedItems = [...disabledItems, ...newItems];
-      // 同步树勾选：把被筛选排除、未进右侧的人从树勾选状态去掉，保持左右一致
-      // （组织随之变为半选）。setCheckedKeys 约定不触发 @check，放 nextTick 避开当前回调期。
-      this.$nextTick(() => this.syncTreeCheckedKeys());
+      // 同步树勾选：把被筛选排除、未进右侧的人从树勾选状态去掉，保持左右一致（组织随之变为半选）。
+      // setCheckedKeys 约定不触发 @check。
+      //   syncTreeNow=true（点击组织的 loading 路径）：同步执行，纳入 loading 计时；
+      //   syncTreeNow=false（点击人员叶子）：延后 nextTick，避开当前回调期、行为不变。
+      if (syncTreeNow) {
+        this.syncTreeCheckedKeys();
+      } else {
+        this.$nextTick(() => this.syncTreeCheckedKeys());
+      }
     },
 
     /**
-     * 一键全选当前筛选后可见的人员（上限 selectAllLimit 人）
+     * 一键全选当前筛选后可见的人员（上限 selectAllLimit 人，0 表示不限制）
      *
      * 完整流程：
      *   1. loading 期间忽略重复点击（防止双击造成状态混乱）
      *   2. 计算当前筛选条件下的可见人员列表（getFilteredVisiblePersons）
-     *   3. 超过 selectAllLimit 时 Message.error 提示并 return，不修改任何状态
-     *   4. 数据量 < asyncThreshold 时同步执行（避免 loading 闪烁影响体验）
-     *   5. 数据量 >= asyncThreshold 时走 runWithLoading：
-     *      - $nextTick 等 Vue 完成遮罩 DOM 插入
-     *      - setTimeout(50ms) 让浏览器实际绘制遮罩
-     *      - 然后才同步执行 doSelectAll
-     *      - 不足 minLoadingDuration 就延迟关闭 loading
+     *   3. selectAllLimit > 0 且超过上限时 Message.error 提示并 return，不修改任何状态
+     *   4. ===== 方案 2 =====：是否走 loading 由「整树节点数」决定（shouldShowLoadingForTree），
+     *      而非人数 —— 因为真正的耗时来自 setCheckedKeys 遍历整树：
+     *      - 整树达阈值 → runWithLoading，且 doSelectAll(syncTreeNow=true) 同步执行 setCheckedKeys，
+     *        loading 遮罩稳定覆盖整个卡顿过程
+     *      - 否则同步执行（doSelectAll(false)），避免小数据量的 loading 闪烁
      *
-     * 设计要点：阈值/上限/最小时长都从 prop 读取（asyncThreshold/selectAllLimit/minLoadingDuration），
-     *          调用方可按业务场景调整
+     * 设计要点：上限/最小时长/树规模阈值都从 prop 读取
+     *          （selectAllLimit/minLoadingDuration/treeSizeThreshold），调用方可按业务场景调整
      */
     handleSelectAll() {
       // loading 期间忽略重复点击
@@ -645,21 +695,31 @@ export default {
         );
         return;
       }
-      // 小数据量同步执行，避免 loading 闪烁
-      if (visiblePersons.length < this.asyncThreshold) {
-        this.doSelectAll(visiblePersons);
-        return;
+      // ===== 修改（方案 2 - loading 判定按树规模 + 覆盖 setCheckedKeys）=====
+      // 旧逻辑用「本次新增人数 < asyncThreshold」判断是否走 loading，但真正卡顿来自
+      // setCheckedKeys 遍历整树，与新增人数无关 —— 故改用整树节点数判定。
+      // 整树达阈值（如 3000 人）→ 走 runWithLoading，且 setCheckedKeys 同步在 fn 内执行，
+      //   使 loading 真正覆盖整个耗时操作（解决「卡顿时反而没 loading」）。
+      // 否则同步执行，避免小数据量的 loading 闪烁。
+      if (this.shouldShowLoadingForTree()) {
+        this.runWithLoading(() => this.doSelectAll(visiblePersons, true));
+      } else {
+        this.doSelectAll(visiblePersons, false);
       }
-      // 大数据量走 runWithLoading，确保遮罩可见 + 最小显示 minLoadingDuration
-      this.runWithLoading(() => this.doSelectAll(visiblePersons));
     },
 
     /**
      * ===== 新增（性能优化）=====
      * 全选核心逻辑：把 visiblePersons 加入 selectedItems 并同步树勾选
      * 抽出来便于同步 / 异步两条路径复用
+     *
+     * @param {Array} visiblePersons 当前筛选下可见的人员
+     * @param {boolean} syncTreeNow 是否「当场同步」执行 setCheckedKeys（方案 2）：
+     *   - true（loading 路径）：在本函数内同步调用，使 runWithLoading 的计时真正包含
+     *     setCheckedKeys 的耗时，loading 遮罩稳定覆盖整个卡顿过程
+     *   - false（快速路径）：延后到 $nextTick 静默执行，让右侧列表先渲染，小数据量下无感
      */
-    doSelectAll(visiblePersons) {
+    doSelectAll(visiblePersons, syncTreeNow = false) {
       // 缓存 Set 到局部变量，避免循环中重复构造
       const existingIdSet = new Set(this.selectedItems.map((item) => item.id));
       // ===== 修改（性能优化 方案 2）=====
@@ -687,11 +747,16 @@ export default {
         }
       });
       this.selectedItems = [...this.selectedItems, ...additions];
-      // ===== 修改（性能优化 方案 3）=====
-      // setCheckedKeys 在 3012 节点上是最慢的同步操作（O(n) 遍历整棵树更新勾选状态），
-      // 延迟到 $nextTick 执行：先让右侧列表 + loading 遮罩完成当前帧渲染，
-      // 树勾选在下一 tick 静默更新，用户感知"瞬间完成"。
-      this.$nextTick(() => this.syncTreeCheckedKeys());
+      // ===== 修改（方案 2 - setCheckedKeys 纳入 loading 覆盖范围）=====
+      // setCheckedKeys 是整树 O(n) 遍历，大数据量下最慢。
+      //   loading 路径（syncTreeNow=true）：当场同步执行，让 runWithLoading 计时包含它，
+      //     遮罩稳定覆盖整个卡顿（修复「卡顿时没 loading」）。
+      //   快速路径（syncTreeNow=false）：延后到 $nextTick 静默更新，小数据量下用户无感。
+      if (syncTreeNow) {
+        this.syncTreeCheckedKeys();
+      } else {
+        this.$nextTick(() => this.syncTreeCheckedKeys());
+      }
       this.emitChange();
     },
 
@@ -788,39 +853,49 @@ export default {
 
     /**
      * 一键清空（保留 disabled 项），选组织模式下恢复所有节点可选
-     * ===== 新增（性能优化）=====
-     * 已选项 >= ASYNC_THRESHOLD 时改用 requestAnimationFrame 异步执行，
-     * 先渲染 loading 遮罩再做耗时操作（setCheckedKeys + enableAllNodes 递归较慢）
+     * ===== 方案 2 =====
+     * 是否走 loading 由「整树节点数」决定（shouldShowLoadingForTree），而非已选人数 ——
+     * 清空的耗时来自 setCheckedKeys 遍历整树 + org 模式 enableAllNodes 递归，与已选人数无关
+     * （筛选后已选很少也照样卡）。达阈值 → runWithLoading 且 doClear(true) 同步执行耗时操作。
      */
     handleClear() {
       // loading 期间忽略重复点击
       if (this.loading) return;
-      // ===== 新增：小数据量同步执行，避免 loading 闪烁 =====
-      if (this.selectedItems.length < ASYNC_THRESHOLD) {
-        this.doClear();
-        return;
+      // ===== 修改（方案 2 - loading 判定按树规模 + 覆盖 setCheckedKeys）=====
+      // 旧逻辑用「已选人数 < ASYNC_THRESHOLD」判断，但清空的耗时同样来自 setCheckedKeys
+      // 遍历整树 + org 模式 enableAllNodes 递归，与已选人数无关（筛选后已选很少也照样卡）。
+      // 改用整树节点数判定：达阈值 → 走 runWithLoading 且耗时操作同步在 fn 内执行。
+      if (this.shouldShowLoadingForTree()) {
+        this.runWithLoading(() => this.doClear(true));
+      } else {
+        this.doClear(false);
       }
-      // ===== 新增：大数据量走 runWithLoading，确保遮罩可见 + 最小显示 MIN_LOADING_DURATION =====
-      this.runWithLoading(() => this.doClear());
     },
 
     /**
      * ===== 新增（性能优化）=====
      * 清空核心逻辑：保留 disabled 项，重置树勾选，org 模式恢复全部节点可选
      * 抽出来便于同步 / 异步两条路径复用
+     *
+     * @param {boolean} syncTreeNow 是否当场同步执行 setCheckedKeys / enableAllNodes（方案 2）：
+     *   - true（loading 路径）：同步执行，让 runWithLoading 计时包含整个耗时，遮罩稳定覆盖
+     *   - false（快速路径）：延后 $nextTick，让右侧列表先清空渲染
      */
-    doClear() {
+    doClear(syncTreeNow = false) {
       const disabledItems = this.selectedItems.filter((item) => item.disabled);
       this.selectedItems = disabledItems;
       const keys = disabledItems.map((item) => item.id);
-      // ===== 修改（性能优化 方案 3）=====
-      // setCheckedKeys 在大数据量下是同步耗时点，延迟到 $nextTick：
-      // 先完成右侧列表清空 + loading 遮罩渲染，树勾选在下一 tick 静默重置。
-      // enableAllNodes（org 模式）涉及大量 $set，同样放到 nextTick 让本帧先渲染。
-      this.$nextTick(() => {
+      // 真正重置树勾选 + org 恢复可选的逻辑，按 syncTreeNow 决定同步 / 延后
+      const resetTree = () => {
         this.$refs.tree.setCheckedKeys(keys);
         if (this.selectType === "org") this.enableAllNodes(this.treeData);
-      });
+      };
+      if (syncTreeNow) {
+        resetTree();
+      } else {
+        // 小数据量：延后到 $nextTick，先完成右侧列表清空渲染，树勾选静默重置
+        this.$nextTick(resetTree);
+      }
       this.emitChange();
     },
 
@@ -857,6 +932,9 @@ export default {
      *   默认 400ms 来自调用方 props.minLoadingDuration，可按场景微调
      *
      * @param {Function} fn 需要在 loading 遮罩下执行的同步耗时操作（如 doSelectAll / doClear）
+     *   方案 2 起：fn 内会「同步」执行 setCheckedKeys（整树最慢操作），
+     *   因此 elapsed 真正包含该耗时，loading 遮罩稳定覆盖整个卡顿过程，
+     *   彻底解决「卡顿 3-5 秒但看不到 loading」的问题。
      */
     runWithLoading(fn) {
       this.loading = true;
@@ -887,6 +965,28 @@ export default {
     syncTreeCheckedKeys() {
       const ids = this.selectedItems.map((item) => item.id);
       this.$refs.tree.setCheckedKeys(ids);
+    },
+
+    /**
+     * ===== 新增（方案 2）=====
+     * 获取整树节点总数，用于判断全选/清空是否需要走 loading。
+     * 复用 loadData 时构建的 _nodeMap（O(1) 读 size），未就绪时兜底取 0。
+     * setCheckedKeys 的耗时与整树节点数正相关，故以此为 loading 判定依据。
+     */
+    getTreeNodeCount() {
+      return this._nodeMap ? this._nodeMap.size : 0;
+    },
+
+    /**
+     * ===== 新增（方案 2）=====
+     * 是否应为「涉及 setCheckedKeys 的批量操作」显示 loading。
+     * 判定依据是整树节点数（而非人数）：treeSizeThreshold > 0 且整树节点数 >= 阈值。
+     */
+    shouldShowLoadingForTree() {
+      return (
+        this.treeSizeThreshold > 0 &&
+        this.getTreeNodeCount() >= this.treeSizeThreshold
+      );
     },
 
     /**
@@ -929,7 +1029,8 @@ export default {
       let hasMatch = false;
       if (node.children) {
         for (const child of node.children) {
-          if (this.computeOrgMatchAndDisable(child, matchedIdSet)) hasMatch = true;
+          if (this.computeOrgMatchAndDisable(child, matchedIdSet))
+            hasMatch = true;
         }
       }
       // 子树内无匹配人员 → 禁用；有则可选

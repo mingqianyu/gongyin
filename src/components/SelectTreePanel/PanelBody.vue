@@ -579,8 +579,22 @@ export default {
       const personNodes = checkedNodes.filter((n) => n.type === "person");
       const disabledItems = this.selectedItems.filter((item) => item.disabled);
       const disabledIds = new Set(disabledItems.map((item) => item.id));
+      // ===== 新增（需求：勾选组织时只选符合筛选条件的人员）=====
+      // 根因：vue-easy-tree 的 filter 只控制显示/隐藏，不影响勾选；
+      //       check-strictly=false 下勾选组织会级联勾选其下「全部」人员（含被筛掉/隐藏的），
+      //       getCheckedNodes 把他们都返回，导致被筛掉的人也进了右侧。
+      // prevSelectedIds：本次勾选前已在右侧的人员 id —— 这些保留，不受当前筛选影响（避免误删之前已选）
+      // matchedIdSet：当前筛选条件下匹配的人员 id（无筛选时为全部人员，过滤恒为 true，行为与原来一致）
+      const prevSelectedIds = new Set(
+        this.selectedItems.map((item) => item.id)
+      );
+      const matchedIdSet = new Set(
+        this.getFilteredVisiblePersons().map((p) => p.id)
+      );
       const newItems = personNodes
         .filter((n) => !disabledIds.has(n.id))
+        // 之前已选的保留；本次新级联进来的必须符合当前筛选条件，被筛掉的不加入右侧
+        .filter((n) => prevSelectedIds.has(n.id) || matchedIdSet.has(n.id))
         .map((n) => ({
           id: n.id,
           copId: n.copId,
@@ -594,6 +608,9 @@ export default {
           disabled: false,
         }));
       this.selectedItems = [...disabledItems, ...newItems];
+      // 同步树勾选：把被筛选排除、未进右侧的人从树勾选状态去掉，保持左右一致
+      // （组织随之变为半选）。setCheckedKeys 约定不触发 @check，放 nextTick 避开当前回调期。
+      this.$nextTick(() => this.syncTreeCheckedKeys());
     },
 
     /**

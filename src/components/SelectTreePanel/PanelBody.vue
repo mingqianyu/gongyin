@@ -545,27 +545,22 @@ export default {
     /**
      * 树勾选事件入口，按 selectType 分发到对应处理函数。
      *
-     * ===== 新增（点击组织节点统一 loading）=====
-     * 点击的是组织节点（org/cus）时：无论数据量大小都用 runWithLoading 包裹，
-     *   遮罩覆盖整个耗时操作（级联重建 + setCheckedKeys）。
-     *   person 模式下传 syncTreeNow=true，让 setCheckedKeys 同步执行、纳入 loading 计时。
-     * 点击人员叶子节点时：走原同步逻辑，行为不变（不显示 loading）。
+     * ===== 修改（统一交互：所有节点点击都显示 loading）=====
+     * 无论点击组织节点（org/cus）还是人员叶子，都用 runWithLoading 包裹，
+     * 遮罩覆盖整个耗时操作（级联重建 + setCheckedKeys），交互样式统一（同 400ms 最小时长）。
+     * person 模式恒传 syncTreeNow=true，让 setCheckedKeys 同步执行、纳入 loading 计时。
      */
     handleCheck(node, checkedInfo) {
-      const run = () => {
+      // loading 期间忽略重复点击（与 handleSelectAll/handleClear 保持一致）
+      if (this.loading) return;
+      this.runWithLoading(() => {
         if (this.selectType === "org") {
           this.handleOrgCheck(node, checkedInfo);
         } else {
-          // 组织节点走 loading 路径时同步重置树勾选，使遮罩覆盖到操作真正完成
-          this.handlePersonCheck(node, checkedInfo, this.isOrgNode(node));
+          this.handlePersonCheck(node, checkedInfo, true);
         }
         this.emitChange();
-      };
-      if (this.isOrgNode(node)) {
-        this.runWithLoading(run);
-      } else {
-        run();
-      }
+      });
     },
 
     /**

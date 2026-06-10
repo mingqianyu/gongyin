@@ -581,11 +581,18 @@ export default {
         }
         this.emitChange();
       } else {
-        // 点组织节点（org/cus）：级联勾选触发大量变更，仍需全量重建 + loading
-        this.runWithLoading(() => {
-          this.handlePersonCheck(node, checkedInfo, true);
+        // 点组织节点（org/cus）：级联勾选触发大量变更。
+        // 方案 1 优化后 handlePersonCheck 不再做全树 setCheckedKeys 回设，
+        // 仅剩 getCheckedNodes 全树遍历（万级仍有几百毫秒），故按树规模决定是否上 loading 遮罩。
+        if (this.shouldShowLoadingForTree()) {
+          this.runWithLoading(() => {
+            this.handlePersonCheck(node, checkedInfo);
+            this.emitChange();
+          });
+        } else {
+          this.handlePersonCheck(node, checkedInfo);
           this.emitChange();
-        });
+        }
       }
     },
 
@@ -676,53 +683,94 @@ export default {
      *
      * @param {Object} node 触发勾选的节点
      * @param {Object} checkedInfo vue-easy-tree 勾选信息
-     * @param {boolean} syncTreeNow 是否同步执行 syncTreeCheckedKeys：
-     *   - true（点击组织节点的 loading 路径）：同步执行，纳入 runWithLoading 计时，遮罩覆盖到完成
-     *   - false（点击人员叶子）：延后 $nextTick 静默执行，行为与原来一致
+     * @param {boolean} syncTreeNow （已废弃，保留签名兼容）原用于控制 setCheckedKeys 同步/延后；
+     *   方案 1 优化后不再做全树回设，此参数不再生效。
+     *
+     * ===== 性能优化（方案 1 - 点组织级联万级数据从分钟级降到秒级）=====
+     * 根因：旧实现末尾调 syncTreeCheckedKeys → vue-easy-tree.setCheckedKeys，
+     *      其内部对「全树每个节点」都做一次 keys.indexOf（O(N×M)），
+     *      11000 节点 × 10000 已选 ≈ 上亿次比较 + 整树 setChecked 响应式，故卡三四分钟。
+     * 优化：
+     *   - 无筛选（getCheckedNodes 结果即最终结果）：完全不回设树，直接重建 selectedItems，
+     *     与 hrcloudfrond/SelectEmp 的做法一致（点完即取，不碰树）。
+     *   - 有筛选（需剔除被筛掉/隐藏的级联人员）：只对「被剔除的少量节点」逐个
+     *     setChecked(id,false)（O(剔除数)，远小于全树），不调 setCheckedKeys 全量回设。
      */
     handlePersonCheck(node, checkedInfo, syncTreeNow = false) {
+      // ===== 临时埋点（性能实测，验证后删除）=====
+      const __t0 = performance.now();
       const checkedNodes = this.$refs.tree.getCheckedNodes();
+      // 埋点①：getCheckedNodes 整树遍历耗时（疑似点组织残留瓶颈 A）
+      const __tGetChecked = performance.now() - __t0;
       const personNodes = checkedNodes.filter((n) => n.type === "person");
       const disabledItems = this.selectedItems.filter((item) => item.disabled);
       const disabledIds = new Set(disabledItems.map((item) => item.id));
-      // ===== 新增（需求：勾选组织时只选符合筛选条件的人员）=====
-      // 根因：vue-easy-tree 的 filter 只控制显示/隐藏，不影响勾选；
-      //       check-strictly=false 下勾选组织会级联勾选其下「全部」人员（含被筛掉/隐藏的），
-      //       getCheckedNodes 把他们都返回，导致被筛掉的人也进了右侧。
-      // prevSelectedIds：本次勾选前已在右侧的人员 id —— 这些保留，不受当前筛选影响（避免误删之前已选）
-      // matchedIdSet：当前筛选条件下匹配的人员 id（无筛选时为全部人员，过滤恒为 true，行为与原来一致）
+      // 本次勾选前已在右侧的人员 id —— 保留，不受当前筛选影响（避免误删之前已选）
       const prevSelectedIds = new Set(
         this.selectedItems.map((item) => item.id)
       );
-      const matchedIdSet = new Set(
-        this.getFilteredVisiblePersons().map((p) => p.id)
+      // 是否处于「有筛选」状态：有筛选才需要剔除被筛掉的级联人员；无筛选则 getCheckedNodes 即最终结果。
+      // ===== 优化项 B（小改 - 消除重复计算）=====
+      // 直接看三个筛选字段的原始值判断「有无筛选」，避免调 hasActiveFilter() 里的 parseKeywords；
+      // 搜索词只需 trim 判空（无需 split/去重），其余两项直接判真。
+      // 有筛选时才调一次 getFilteredVisiblePersons()（其内部含唯一一次 parseKeywords + 全表过滤），
+      // 不再像旧实现那样先 hasActiveFilter 算一遍 parseKeywords、再 getFilteredVisiblePersons 又算一遍。
+      const hasFilter = !!(
+        this.searchText.trim() ||
+        this.filterClassManagerId ||
+        this.filterPayStructure
       );
-      const newItems = personNodes
-        .filter((n) => !disabledIds.has(n.id))
-        // 之前已选的保留；本次新级联进来的必须符合当前筛选条件，被筛掉的不加入右侧
-        .filter((n) => prevSelectedIds.has(n.id) || matchedIdSet.has(n.id))
-        .map((n) => ({
-          id: n.id,
-          copId: n.copId,
-          name: n.name,
-          type: "person",
-          superId: n.superId,
-          superIdAndUserId: n.superIdAndUserId,
-          jobNo: n.jobNo,
-          classManagerId: n.classManagerId,
-          payStructure: n.payStructure,
-          disabled: false,
-        }));
+      // 仅在有筛选时才构建匹配集合（无筛选时全部命中，无需计算，省一次整表过滤）
+      const matchedIdSet = hasFilter
+        ? new Set(this.getFilteredVisiblePersons().map((p) => p.id))
+        : null;
+
+      // 收集被筛选排除、需要从树勾选态移除的节点 id（仅有筛选时可能非空）
+      const excludedIds = [];
+      const newItems = [];
+      personNodes.forEach((n) => {
+        if (disabledIds.has(n.id)) return;
+        // 无筛选：全部保留；有筛选：之前已选的保留，新级联进来的必须命中筛选条件
+        const keep =
+          !hasFilter || prevSelectedIds.has(n.id) || matchedIdSet.has(n.id);
+        if (keep) {
+          newItems.push({
+            id: n.id,
+            copId: n.copId,
+            name: n.name,
+            type: "person",
+            superId: n.superId,
+            superIdAndUserId: n.superIdAndUserId,
+            jobNo: n.jobNo,
+            classManagerId: n.classManagerId,
+            payStructure: n.payStructure,
+            disabled: false,
+          });
+        } else {
+          excludedIds.push(n.id);
+        }
+      });
       this.selectedItems = [...disabledItems, ...newItems];
-      // 同步树勾选：把被筛选排除、未进右侧的人从树勾选状态去掉，保持左右一致（组织随之变为半选）。
-      // setCheckedKeys 约定不触发 @check。
-      //   syncTreeNow=true（点击组织的 loading 路径）：同步执行，纳入 loading 计时；
-      //   syncTreeNow=false（点击人员叶子）：延后 nextTick，避开当前回调期、行为不变。
-      if (syncTreeNow) {
-        this.syncTreeCheckedKeys();
-      } else {
-        this.$nextTick(() => this.syncTreeCheckedKeys());
+
+      // ===== 关键提速：不再 setCheckedKeys 全量回设 =====
+      // 无筛选：树勾选态已正确，零回设（秒级）。
+      // 有筛选：只把被剔除的少量节点取消勾选（组织随之自动变半选），O(剔除数)。
+      const __tBeforeExclude = performance.now();
+      if (excludedIds.length) {
+        excludedIds.forEach((id) => this.$refs.tree.setChecked(id, false));
       }
+      // ===== 临时埋点（性能实测，验证后删除）=====
+      const __now = performance.now();
+      // eslint-disable-next-line no-console
+      console.log(
+        `[SelectTreePanel] 点组织 总耗时:${(__now - __t0).toFixed(1)}ms | ` +
+          `getCheckedNodes(整树):${__tGetChecked.toFixed(1)}ms | ` +
+          `过滤重建:${(__tBeforeExclude - __t0 - __tGetChecked).toFixed(1)}ms | ` +
+          `剔除${excludedIds.length}人(setChecked):${(
+            __now - __tBeforeExclude
+          ).toFixed(1)}ms | ` +
+          `命中${personNodes.length}人,${hasFilter ? "有筛选" : "无筛选"}`
+      );
     },
 
     /**
@@ -781,6 +829,8 @@ export default {
      *   - false（快速路径）：延后到 $nextTick 静默执行，让右侧列表先渲染，小数据量下无感
      */
     doSelectAll(visiblePersons, syncTreeNow = false) {
+      // ===== 临时埋点（性能实测，验证后删除）=====
+      const __t0 = performance.now();
       // 缓存 Set 到局部变量，避免循环中重复构造
       const existingIdSet = new Set(this.selectedItems.map((item) => item.id));
       // ===== 修改（性能优化 方案 2）=====
@@ -808,15 +858,53 @@ export default {
         }
       });
       this.selectedItems = [...this.selectedItems, ...additions];
-      // ===== 修改（方案 2 - setCheckedKeys 纳入 loading 覆盖范围）=====
-      // setCheckedKeys 是整树 O(n) 遍历，大数据量下最慢。
-      //   loading 路径（syncTreeNow=true）：当场同步执行，让 runWithLoading 计时包含它，
-      //     遮罩稳定覆盖整个卡顿（修复「卡顿时没 loading」）。
-      //   快速路径（syncTreeNow=false）：延后到 $nextTick 静默更新，小数据量下用户无感。
+      // ===== 修改（方案甲 - 治理逐个 setChecked 的 O(M²)）=====
+      // 背景：逐个 tree.setChecked(id,true) 时，vue-easy-tree 每次都触发父节点 reInitChecked，
+      //      其内部 getChildState 要遍历该父节点的全部兄弟节点。某大部门直属 M 个人员时，
+      //      全选 M 次 → 每次遍历 M 个兄弟 → O(M²)，万级人员仍卡几秒~几十秒。
+      // 优化：
+      //   - 无筛选全选（要勾的就是「全部节点」）：用 tree.setCheckedAll(true) 一次性置全树
+      //     checked=true（纯 O(N) 遍历，无 reInitChecked 回溯、无 getChildState），彻底消除 O(M²)。
+      //     无筛选时不存在「被禁用但不该选」的人员，全勾安全；右侧 selectedItems 仍按 visiblePersons
+      //     构建（不含组织/disabled 字段对外无影响），左右一致。
+      //   - 有筛选全选：只勾命中的少量人员，逐个 setChecked 数量小，O(M²) 不会爆，保持原逻辑。
+      const hasFilter = !!(
+        this.searchText.trim() ||
+        this.filterClassManagerId ||
+        this.filterPayStructure
+      );
+      const applyChecked = () => {
+        // ===== 临时埋点（性能实测，验证后删除）=====
+        const __tTree = performance.now();
+        if (hasFilter) {
+          // 有筛选：仅勾本次新增的命中人员（数量小）
+          additions.forEach((item) =>
+            this.$refs.tree.setChecked(item.id, true)
+          );
+        } else {
+          // 无筛选：一次性全勾，O(N) 无回溯
+          this.$refs.tree.setCheckedAll(true);
+        }
+        // eslint-disable-next-line no-console
+        console.log(
+          `[SelectTreePanel] 全选 树勾选耗时(${
+            hasFilter ? "有筛选-逐个setChecked" : "无筛选-setCheckedAll"
+          }, 新增${additions.length}人): ${(
+            performance.now() - __tTree
+          ).toFixed(1)}ms`
+        );
+      };
+      // ===== 临时埋点：selectedItems 重建段耗时 =====
+      // eslint-disable-next-line no-console
+      console.log(
+        `[SelectTreePanel] 全选 selectedItems重建段耗时(可见${visiblePersons.length}人): ${(
+          performance.now() - __t0
+        ).toFixed(1)}ms`
+      );
       if (syncTreeNow) {
-        this.syncTreeCheckedKeys();
+        applyChecked();
       } else {
-        this.$nextTick(() => this.syncTreeCheckedKeys());
+        this.$nextTick(applyChecked);
       }
       this.emitChange();
     },
@@ -938,18 +1026,40 @@ export default {
      * 清空核心逻辑：保留 disabled 项，重置树勾选，org 模式恢复全部节点可选
      * 抽出来便于同步 / 异步两条路径复用
      *
-     * @param {boolean} syncTreeNow 是否当场同步执行 setCheckedKeys / enableAllNodes（方案 2）：
+     * ===== 性能优化（方案甲 - 清空提速，治理 O(M²)）=====
+     * 上一版（方案 A）用「getCheckedNodes + 逐个 setChecked(false)」，已避开 setCheckedKeys
+     * 的全树排序，但逐个 setChecked 仍会触发父节点 reInitChecked → getChildState 遍历兄弟，
+     * 当已勾选数 M 很大（某大部门万人全选后清空）时退化为 O(M²)，仍卡。
+     * 方案甲改为：用 tree.setCheckedAll(false) 一次性把全树 checked 置 false（纯 O(N) 遍历，
+     * 无 reInitChecked 回溯、无 getChildState），再把少量 disabled 锁定项补勾回来
+     * （edit-disabled 预填项不可取消，数量很少，逐个 setChecked 无 O(M²) 风险）。
+     *
+     * @param {boolean} syncTreeNow 是否当场同步执行树勾选重置 / enableAllNodes：
      *   - true（loading 路径）：同步执行，让 runWithLoading 计时包含整个耗时，遮罩稳定覆盖
      *   - false（快速路径）：延后 $nextTick，让右侧列表先清空渲染
      */
     doClear(syncTreeNow = false) {
       const disabledItems = this.selectedItems.filter((item) => item.disabled);
       this.selectedItems = disabledItems;
-      const keys = disabledItems.map((item) => item.id);
       // 真正重置树勾选 + org 恢复可选的逻辑，按 syncTreeNow 决定同步 / 延后
       const resetTree = () => {
-        this.$refs.tree.setCheckedKeys(keys);
+        // ===== 临时埋点（性能实测，验证后删除）=====
+        const __tTree = performance.now();
+        // 方案甲：一次性全清（O(N)，无回溯），彻底消除逐个 setChecked 的 O(M²)
+        this.$refs.tree.setCheckedAll(false);
+        // setCheckedAll 不区分 disabled，会把锁定项也清掉，故把锁定项补勾回来（数量极少）
+        disabledItems.forEach((item) =>
+          this.$refs.tree.setChecked(item.id, true)
+        );
         if (this.selectType === "org") this.enableAllNodes(this.treeData);
+        // eslint-disable-next-line no-console
+        console.log(
+          `[SelectTreePanel] 清空 树重置耗时(setCheckedAll, 保留锁定${
+            disabledItems.length
+          }人, ${this.selectType}): ${(performance.now() - __tTree).toFixed(
+            1
+          )}ms`
+        );
       };
       if (syncTreeNow) {
         resetTree();

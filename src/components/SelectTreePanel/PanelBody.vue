@@ -409,7 +409,13 @@ export default {
       this.filterPayStructure = "";
       // 搜索关键词缓存同步清空，避免下次打开时 filterNode 读到上次搜索的残留
       this._currentKeywords = null;
-      if (this.$refs.tree) this.$refs.tree.setCheckedKeys([]);
+      // ===== 性能优化（优化项 1 - 关闭/取消卡死治本）=====
+      // 旧实现用 setCheckedKeys([])，其内部 _getAllNodes()+sort()+对全树每个节点 setChecked(false)，
+      // 万级树固定 O(N) 全树遍历 + 1 万次响应式写，且 reset 走 index.vue 的 watch.visible（无 loading 遮罩），
+      // 导致关闭弹窗白卡一两分钟。
+      // 改用 setCheckedAll(false)（纯 O(N) 一次遍历，无 sort/无回溯）。reset 是彻底清空，
+      // 无需保留任何勾选（下次打开会 initPanel 重新初始化），直接全清最干净。
+      if (this.$refs.tree) this.$refs.tree.setCheckedAll(false);
     },
 
     /**

@@ -545,22 +545,88 @@ export default {
     /**
      * 树勾选事件入口，按 selectType 分发到对应处理函数。
      *
-     * ===== 修改（统一交互：所有节点点击都显示 loading）=====
-     * 无论点击组织节点（org/cus）还是人员叶子，都用 runWithLoading 包裹，
-     * 遮罩覆盖整个耗时操作（级联重建 + setCheckedKeys），交互样式统一（同 400ms 最小时长）。
-     * person 模式恒传 syncTreeNow=true，让 setCheckedKeys 同步执行、纳入 loading 计时。
+     * ===== 优化（方案 A - 大数据量点击卡顿修复）=====
+     * 根因：旧实现把「所有」节点点击都走 runWithLoading + 全量 getCheckedNodes +
+     *      syncTreeCheckedKeys(setCheckedKeys)。后两者都是整树 O(n) 遍历，
+     *      11000 节点在 win10 云桌面上单次点击就卡到秒级。
+     *
+     * 分流策略：
+     *   1. 选组织模式：保持原 runWithLoading + handleOrgCheck（org 节点数通常不大）。
+     *   2. 选人员模式 - 点单个人员叶子：树内部已自动切换勾选态，只需对 selectedItems
+     *      做增量增/删（O(1)），不调 getCheckedNodes / setCheckedKeys、不走 loading。
+     *   3. 选人员模式 - 点组织节点（org/cus）：级联勾选大量子节点，仍走 runWithLoading
+     *      全量重建路径，遮罩覆盖耗时操作。
      */
     handleCheck(node, checkedInfo) {
       // loading 期间忽略重复点击（与 handleSelectAll/handleClear 保持一致）
       if (this.loading) return;
-      this.runWithLoading(() => {
-        if (this.selectType === "org") {
+
+      if (this.selectType === "org") {
+        // 选组织模式：保持原逻辑，loading 包裹
+        this.runWithLoading(() => {
           this.handleOrgCheck(node, checkedInfo);
+          this.emitChange();
+        });
+        return;
+      }
+
+      // ===== 选人员模式 =====
+      if (node.type === "person") {
+        // 点单个人员叶子：增量更新，O(1)，无整树遍历、无 loading
+        const isChecked = checkedInfo.checkedKeys.includes(node.id);
+        if (isChecked) {
+          this.addPersonToSelected(node);
         } else {
-          this.handlePersonCheck(node, checkedInfo, true);
+          this.removePersonFromSelected(node.id);
         }
         this.emitChange();
-      });
+      } else {
+        // 点组织节点（org/cus）：级联勾选触发大量变更，仍需全量重建 + loading
+        this.runWithLoading(() => {
+          this.handlePersonCheck(node, checkedInfo, true);
+          this.emitChange();
+        });
+      }
+    },
+
+    /**
+     * ===== 新增（方案 A）：点击单个人员叶子 - 增量加入已选 =====
+     * 树内部已完成勾选态切换，这里只把该人员补进 selectedItems。
+     *
+     * - 幂等：已在 selectedItems 中（按 id）则跳过，避免重复
+     * - 一次性赋值新数组触发响应式，右侧列表只 diff 一次
+     * - 字段与 handlePersonCheck 的全量重建保持完全一致，保证 confirm 返回格式不变
+     *
+     * @param {Object} node 被勾选的人员节点
+     */
+    addPersonToSelected(node) {
+      if (this.selectedItems.some((item) => item.id === node.id)) return;
+      const newItem = {
+        id: node.id,
+        copId: node.copId,
+        name: node.name,
+        type: "person",
+        superId: node.superId,
+        superIdAndUserId: node.superIdAndUserId,
+        jobNo: node.jobNo,
+        classManagerId: node.classManagerId,
+        payStructure: node.payStructure,
+        disabled: false,
+      };
+      this.selectedItems = [...this.selectedItems, newItem];
+    },
+
+    /**
+     * ===== 新增（方案 A）：点击单个人员叶子 - 增量移出已选 =====
+     * 按 id 过滤移除。edit-disabled 模式下的锁定项（disabled=true）不允许被取消，
+     * 故跳过对 disabled 项的删除（双保险：disabled 节点在树上本就不可点）。
+     *
+     * @param {string} id 取消勾选的人员节点 id
+     */
+    removePersonFromSelected(id) {
+      const target = this.selectedItems.find((item) => item.id === id);
+      if (target && target.disabled) return;
+      this.selectedItems = this.selectedItems.filter((item) => item.id !== id);
     },
 
     /**

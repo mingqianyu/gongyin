@@ -5,12 +5,18 @@
     - 父组件 index.vue 通过 ref 调用 initPanel/getSelected/reset
     - selectedItems 变化通过 @change 抛给父组件
   -->
-  <div class="select-tree-panel" v-loading="loading">
+  <div
+    v-loading="loading"
+    class="select-tree-panel"
+  >
     <!-- ===== 左侧：筛选 + 树 ===== -->
     <div class="panel-left">
       <div class="panel-header">
         <span class="panel-title">{{ leftTitle }}</span>
-        <span v-if="selectType === 'person'" class="panel-count">
+        <span
+          v-if="selectType === 'person'"
+          class="panel-count"
+        >
           共 <em>{{ totalPersonCount }}</em> 名人员
         </span>
         <el-button
@@ -19,8 +25,9 @@
           size="small"
           class="btn-select-all"
           @click="handleSelectAll"
-          >全选</el-button
         >
+          全选
+        </el-button>
       </div>
 
       <!--
@@ -28,7 +35,10 @@
         布局：三项在同一行用 flex 等分（flex:1）；
              计薪方式由 showPayStructure 控制显隐，隐藏后剩余两项自动等分整行宽度。
       -->
-      <div v-if="selectType === 'person'" class="filter-area">
+      <div
+        v-if="selectType === 'person'"
+        class="filter-area"
+      >
         <div class="filter-row">
           <el-input
             v-model="searchText"
@@ -48,8 +58,14 @@
             class="filter-cell"
             @change="runPersonSearch"
           >
-            <el-option label="已排班" value="1" />
-            <el-option label="未排班" value="0" />
+            <el-option
+              label="已排班"
+              value="1"
+            />
+            <el-option
+              label="未排班"
+              value="0"
+            />
           </el-select>
           <el-select
             v-if="showPayStructure"
@@ -60,14 +76,23 @@
             class="filter-cell"
             @change="runPersonSearch"
           >
-            <el-option label="时薪" value="60010001" />
-            <el-option label="月薪" value="60010002" />
+            <el-option
+              label="时薪"
+              value="60010001"
+            />
+            <el-option
+              label="月薪"
+              value="60010002"
+            />
           </el-select>
         </div>
       </div>
 
       <!-- 选组织模式：仅搜索框 -->
-      <div v-else class="filter-area">
+      <div
+        v-else
+        class="filter-area"
+      >
         <el-input
           v-model="searchText"
           prefix-icon="el-icon-search"
@@ -99,7 +124,10 @@
 
     <!-- ===== 中间分隔 icon ===== -->
     <div class="panel-middle">
-      <i class="el-icon-sort" style="transform: rotate(90deg)" />
+      <i
+        class="el-icon-sort"
+        style="transform: rotate(90deg)"
+      />
     </div>
 
     <!-- ===== 右侧：已选列表 ===== -->
@@ -144,7 +172,10 @@
               :key="item.id"
               class="selected-item"
             >
-              <div v-if="selectType === 'person'" class="avatar">
+              <div
+                v-if="selectType === 'person'"
+                class="avatar"
+              >
                 {{ item.name.substring(0, 1) }}
               </div>
               <span class="item-name">{{ item.name }}</span>
@@ -162,7 +193,10 @@
             :key="item.id"
             class="selected-item"
           >
-            <div v-if="selectType === 'person'" class="avatar">
+            <div
+              v-if="selectType === 'person'"
+              class="avatar"
+            >
               {{ item.name.substring(0, 1) }}
             </div>
             <span class="item-name">{{ item.name }}</span>
@@ -325,12 +359,6 @@ export default {
       return this.visibleRowStart * 40;
     },
   },
-  mounted() {
-    // ===== 新增（优化项 2 - 虚拟滚动）=====
-    // 挂载完成后测量右侧已选列表的视口尺寸；window resize 时重新测量
-    this.$nextTick(() => this.measureViewport());
-    window.addEventListener("resize", this.measureViewport);
-  },
   watch: {
     // ===== 新增（优化项 2 - 虚拟滚动）=====
     // 由普通渲染切到虚拟滚动的瞬间（如全选跨过 100 阈值），DOM 结构变化，
@@ -338,6 +366,12 @@ export default {
     useVirtualScroll(enabled) {
       if (enabled) this.$nextTick(() => this.measureViewport());
     },
+  },
+  mounted() {
+    // ===== 新增（优化项 2 - 虚拟滚动）=====
+    // 挂载完成后测量右侧已选列表的视口尺寸；window resize 时重新测量
+    this.$nextTick(() => this.measureViewport());
+    window.addEventListener("resize", this.measureViewport);
   },
   created() {
     // 创建防抖搜索（300ms）。
@@ -371,6 +405,12 @@ export default {
      * 重置所有交互状态，并触发数据加载
      */
     initPanel() {
+      // ===== 兜底（双保险）：清空 vue-easy-tree 内部勾选态 store =====
+      // 配合 index.vue 的 :key="selectType" 重建机制。即便父组件复用同一实例
+      // （未触发重建，如仅 visible 变化重新打开），也先把上一次残留的树勾选态彻底清掉，
+      // 避免同 id 节点继承旧勾选 + check-strictly 切换（org↔person）导致的级联误勾。
+      // setCheckedAll(false) 是 O(N) 一次遍历、无回溯，性能开销可忽略。
+      if (this.$refs.tree) this.$refs.tree.setCheckedAll(false);
       this.selectedItems = [];
       this.searchText = "";
       this.filterClassManagerId = "";
@@ -438,6 +478,15 @@ export default {
           // 就地剔除人员节点，使 treeData 与渲染节点引用一致
           data = this.stripPersons(data);
         }
+        // ===== 性能优化（方案 A1 - 冻结时机修正，治本「打开就卡」）=====
+        // Vue 2 的 observe() 在赋值瞬间检查 Object.isExtensible：冻结数组不可扩展，
+        // observe 直接 return，绝不会创建 Observer 去深度遍历整棵树（万级节点 × 每属性 defineReactive）。
+        // 关键：freeze 必须在「赋值前」执行 —— 旧实现把 Object.freeze 放在 this.treeData = data
+        // 之后，赋值那一刻整树早已被完整劫持，freeze 形同虚设。提前到赋值前，才真正跳过深度劫持。
+        // 只冻结外层数组容器：node 对象本身未冻结，disabled 字段仍可就地修改；
+        // 且 vue-easy-tree 通过 Node 包装器的 disabled getter 懒读原始数据，配合各处 setChecked/filter
+        // 触发的树重渲染，禁用态显示依旧正确（不依赖原始节点的响应式）。
+        Object.freeze(data);
         this.treeData = data;
         this.expandedKeys = this.getDefaultExpandedKeys(this.treeData);
         // ===== 新增（性能优化 方案 1）=====
@@ -455,14 +504,7 @@ export default {
         // 只在 loadData 时构建一次，treeData 不变期间持续命中。
         this._nodeMap = new Map();
         this.buildNodeMap(this.treeData);
-        // ===== 新增（优化项 1 - 方案 B：浅冻结 treeData 数组）=====
-        // 把 treeData 数组本身 Object.freeze，Vue 检测到冻结对象会跳过 defineReactive 递归追踪整棵子树。
-        // 注意：只冻结数组容器（外层），节点对象本身不冻结，disabled 字段的就地 $set 修改仍能正常工作。
-        // 收益：5000 节点场景下省去 Vue 对每个节点每个属性的 defineProperty 劫持，初始化时间降低 30-50%。
-        // 风险：vue-easy-tree 内部不修改 treeData 数组本身（不调 push/pop/splice），冻结数组安全。
-        // 兼容性：disableDescendants / enableDescendants / markDisabledNodes / collectAndDisableDescendantOrgs
-        //         修改的都是节点对象的 disabled 字段，节点对象未冻结，完全兼容。
-        Object.freeze(this.treeData);
+        // 注：treeData 的 Object.freeze 已提前到「赋值前」执行（见上方方案 A1），此处不再重复冻结。
         if (this.initialData.length > 0 && this.editMode !== "add") {
           this.initPreselectedItems();
         }
@@ -519,8 +561,13 @@ export default {
       const storeData = this.initialData.map((item) => ({ ...item, disabled }));
       this.selectedItems = storeData;
       this.$nextTick(() => {
-        const ids = storeData.map((item) => item.id);
-        this.$refs.tree.setCheckedKeys(ids);
+        // ===== 性能优化（方案 B - 预填卡死治本）=====
+        // 旧实现用 setCheckedKeys(ids)：其内部 _setCheckedKeys 会对「整树每个节点」做勾选态
+        // 重建 + 父子联动（check-strictly=false 时尤甚），万级树即便只预填 1 条也要全树遍历，故卡死。
+        // 改为逐个 setChecked(id, true)：store.setChecked 先 getNode(id)（nodesMap O(1) 命中），
+        // 再对该节点单点勾选。预填条数通常很少（O(预填数) ≪ 整树），与 reset/doClear/doSelectAll
+        // 已有的 setChecked/setCheckedAll 优化思路一致，彻底避开 setCheckedKeys 的全树重建。
+        storeData.forEach((item) => this.$refs.tree.setChecked(item.id, true));
         if (disabled) {
           this.markDisabledNodes(this.treeData, this.disabledIdSet);
         }

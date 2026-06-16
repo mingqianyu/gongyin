@@ -21,6 +21,7 @@
     >
       <PanelBody
         ref="body"
+        :key="selectType"
         :select-type="selectType"
         :edit-mode="editMode"
         :initial-data="initialData"
@@ -58,6 +59,7 @@
     <PanelBody
       v-else
       ref="body"
+      :key="selectType"
       :select-type="selectType"
       :edit-mode="editMode"
       :initial-data="initialData"

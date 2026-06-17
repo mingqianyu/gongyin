@@ -52,6 +52,11 @@ export const constantRoutes = [
         component: () => import("@/views/login/个税权限/个税权限.vue"),
         meta: { id: "0-5" },
       },
+      {
+        path: "dialog",
+        component: () => import("@/views/login/全局弹窗/index.vue"),
+        meta: { id: "0-6" },
+      },
     ],
   },
   {
@@ -89,6 +94,15 @@ export const constantRoutes = [
     },
   },
   {
+    // CommonDialog / TaxUpgradeNotice 组件使用说明 & 演示页
+    path: "/dialog-demo",
+    component: () => import("@/views/dialog-demo/index"),
+    hidden: true,
+    meta: {
+      id: "101",
+    },
+  },
+  {
     path: "/dashboard",
     component: () => import("@/views/dashboard/index"),
     hidden: true,
@@ -117,7 +131,7 @@ export const constantRoutes = [
     path: "/",
     component: Layout,
     // redirect: "/home/home",
-    redirect: "/main/writepaper",
+    redirect: "/login/demo",
     meta: {
       id: "4",
     },

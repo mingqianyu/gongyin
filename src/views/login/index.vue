@@ -33,6 +33,7 @@ export default {
         { path: "/login/dispute", label: "争议诉讼" },
         { path: "/login/inquiry", label: "个税询证" },
         { path: "/login/permission", label: "个税权限" },
+        { path: "/login/dialog", label: "全局弹窗" },
       ],
     };
   },

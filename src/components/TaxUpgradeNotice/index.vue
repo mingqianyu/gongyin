@@ -4,11 +4,12 @@
     职责：
     1. 基于 CommonDialog 渲染升级通告文案（含红色高亮关键句）
     2. 底部「下次不再提醒」勾选 + 红色「确认」按钮
-    3. 通过 localStorage 控制显隐：勾选后不再弹出；未勾选则每次进入菜单调用 checkAndShow() 都会弹出
-    用法：父页面在进入菜单时（mounted）调用 this.$refs.notice.checkAndShow()
+    3. 通过 localStorage 控制显隐：勾选后不再弹出
+    用法：父级通过 :visible.sync 控制显隐（同 el-dialog），如 this.noticeVisible = true。
+         当 respectDismiss=true（默认）且用户已勾选「下次不再提醒」时，即使置 true 也不会显示。
   -->
   <CommonDialog
-    :visible.sync="visible"
+    :visible.sync="innerVisible"
     title="个税算税功能升级通告"
     width="640px"
   >
@@ -68,36 +69,49 @@ export default {
   name: 'TaxUpgradeNotice',
   components: { CommonDialog },
   props: {
+    // 弹窗显隐（支持 .sync 修饰符），由父级控制，同 el-dialog 的 visible
+    visible: { type: Boolean, default: false },
     // localStorage 存储 key，标记用户已勾选「下次不再提醒」
-    storageKey: { type: String, default: 'tax_upgrade_notice_dismissed' }
+    storageKey: { type: String, default: 'tax_upgrade_notice_dismissed' },
+    // 是否遵从「下次不再提醒」标记：true 时已勾选过则不弹出（业务场景）；false 时强制弹出（调试/预览）
+    respectDismiss: { type: Boolean, default: true }
   },
   data() {
     return {
-      visible: false,
-      dontRemind: false // 「下次不再提醒」勾选状态
+      innerVisible: false, // 实际控制 CommonDialog 的显隐
+      dontRemind: false    // 「下次不再提醒」勾选状态
+    }
+  },
+  watch: {
+    visible: {
+      immediate: true,
+      handler(val) {
+        if (val) {
+          // 父级请求打开：若遵从标记且已勾选过则直接拒绝并同步关闭父级状态
+          if (this.respectDismiss && localStorage.getItem(this.storageKey) === 'true') {
+            this.$emit('update:visible', false)
+            return
+          }
+          this.dontRemind = false // 每次打开重置勾选状态
+          this.innerVisible = true
+        } else {
+          this.innerVisible = false
+        }
+      }
+    },
+    // CommonDialog 内部关闭（X / 遮罩 / ESC）时同步父级 visible
+    innerVisible(val) {
+      if (!val && this.visible) this.$emit('update:visible', false)
     }
   },
   methods: {
-    /**
-     * 对外暴露：进入菜单时调用。
-     * 若用户未勾选过「下次不再提醒」则弹出，否则跳过。
-     */
-    checkAndShow() {
-      if (localStorage.getItem(this.storageKey) === 'true') return
-      this.dontRemind = false // 每次打开重置勾选状态
-      this.visible = true
-    },
-    /** 强制弹出（忽略 localStorage 标记），用于演示/调试 */
-    forceShow() {
-      this.dontRemind = false
-      this.visible = true
-    },
     /** 确认：按勾选状态写入标记，关闭并通知父组件 */
     handleConfirm() {
       if (this.dontRemind) {
         localStorage.setItem(this.storageKey, 'true')
       }
-      this.visible = false
+      this.innerVisible = false
+      this.$emit('update:visible', false)
       this.$emit('confirm', { dontRemind: this.dontRemind })
     }
   }

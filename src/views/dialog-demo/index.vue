@@ -231,8 +231,6 @@ mounted() {
         </div>
         <pre class="code-block">{{ demo4.code }}</pre>
       </div>
-
-      <!-- 示例 5：自定义底部按钮调用父级方法 -->
       <div class="example">
         <h3 class="sub-title">示例 5：自定义底部按钮 → 调用父级方法</h3>
         <p class="hint">

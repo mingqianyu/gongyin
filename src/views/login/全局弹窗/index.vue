@@ -40,9 +40,10 @@
       </section>
     </div>
 
-    <!-- 个税算税升级通告弹窗 -->
+    <!-- 个税算税升级通告弹窗：由 :visible.sync 控制（同 el-dialog） -->
     <TaxUpgradeNotice
-      ref="notice"
+      :visible.sync="noticeVisible"
+      :respect-dismiss="respectDismiss"
       @confirm="handleNoticeConfirm"
     />
 
@@ -75,22 +76,27 @@ export default {
   data() {
     return {
       commonVisible: false,
-      dismissed: false // 当前 localStorage 标记状态（仅用于演示展示）
+      noticeVisible: false,   // 升级通告弹窗显隐（同 el-dialog 由父级控制）
+      respectDismiss: true,   // 是否遵从「下次不再提醒」标记
+      dismissed: false        // 当前 localStorage 标记状态（仅用于演示展示）
     }
   },
   mounted() {
-    // 模拟进入菜单：自动弹出升级通告
+    // 模拟进入菜单：自动弹出升级通告（遵从标记，已勾选则不弹）
     this.refreshFlag()
-    this.$refs.notice.checkAndShow()
+    this.respectDismiss = true
+    this.noticeVisible = true
   },
   methods: {
     /** 模拟进入菜单：按 localStorage 标记决定是否弹出 */
     simulateEnter() {
-      this.$refs.notice.checkAndShow()
+      this.respectDismiss = true
+      this.noticeVisible = true
     },
     /** 强制弹出，忽略标记 */
     forceShow() {
-      this.$refs.notice.forceShow()
+      this.respectDismiss = false
+      this.noticeVisible = true
     },
     /** 清除标记，便于重复测试 */
     clearFlag() {

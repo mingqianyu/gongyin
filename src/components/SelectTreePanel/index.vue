@@ -29,6 +29,8 @@
         :max-count="maxCount"
         :filters="filters"
         :show-pay-structure="showPayStructure"
+        :filter-layout="filterLayout"
+        :right-filter="rightFilter"
         @change="handleChange"
       />
       <div
@@ -67,6 +69,8 @@
       :max-count="maxCount"
       :filters="filters"
       :show-pay-structure="showPayStructure"
+      :filter-layout="filterLayout"
+      :right-filter="rightFilter"
       @change="handleChange"
     />
   </div>
@@ -111,7 +115,13 @@ export default {
     filters: { type: Array, default: () => [] },
     // 是否显示「计薪方式」筛选下拉。
     // false 时该项隐藏，搜索框与排班状态自动等分整行宽度
-    showPayStructure: { type: Boolean, default: true }
+    showPayStructure: { type: Boolean, default: true },
+    // 左侧筛选项布局配置（透传给 PanelBody）。
+    // 类似 element-ui 的 layout，用逗号分隔字符串按顺序控制左侧筛选框显示与排列。
+    // 支持的 key：'name' / 'personType' / 'classManagerId' / 'payStructure'。
+    filterLayout: { type: String, default: 'name, personType, classManagerId, payStructure' },
+    // 是否显示右侧「已选人员」筛选框（透传给 PanelBody）。默认 false 不展示。
+    rightFilter: { type: Boolean, default: false }
   },
   data() {
     return {

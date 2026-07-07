@@ -58,7 +58,10 @@
         <li><strong>下载入口可注入</strong>：<code>downloadApi</code> prop 接收函数引用，点击下载时由父组件接管逻辑，同时兼容 <code>@download</code> 事件</li>
         <li><strong>右侧虚拟滚动</strong>：已选列表超过 <code>virtualScrollThreshold</code>（默认 100）时自动启用虚拟滚动，仅 person 模式生效</li>
         <li><strong>两种渲染壳</strong>：<code>useDialog=true</code> 弹窗 / <code>useDialog=false</code> 嵌入式</li>
-        <li><strong>筛选项可裁剪</strong>：<code>showPayStructure=false</code> 时隐藏计薪方式，剩余两项自动等分</li>
+        <li><strong>筛选项可裁剪</strong>：<code>showPayStructure=false</code> 时隐藏计薪方式，剩余项自动等分</li>
+        <li><strong>左侧筛选布局可配</strong>：<code>filterLayout</code> 字符串按顺序控制左侧筛选框显示与排列（对标 element-ui 的 <code>layout</code>）</li>
+        <li><strong>人员类型筛选</strong>：内置「人员类型」下拉，按人员 <code>perType</code> 字段过滤（可通过 filterLayout 开关）</li>
+        <li><strong>右侧已选筛选</strong>：<code>rightFilter=true</code> 开启右侧按名称筛选；有筛选时「清空」只清筛选结果，无筛选时清空全部</li>
       </ul>
 
       <h3 class="sub-title">1.3 典型使用场景</h3>
@@ -359,6 +362,59 @@ export default {
         </div>
         <p class="hint">嵌入式模式实时选中：<strong>{{ demo7.result.length }}</strong> 人</p>
       </div>
+
+      <!-- 示例 8：自定义左侧筛选布局 filterLayout -->
+      <div class="example">
+        <h3 class="sub-title">示例 8：自定义左侧筛选布局 (filterLayout)</h3>
+        <p class="hint">
+          <code>filterLayout</code> 用逗号分隔的字符串按顺序控制左侧筛选框（对标 element-ui 的 <code>layout</code>）。
+          本例传 <code>filter-layout="name, personType"</code>，左侧只显示「搜索框 + 人员类型」两项，且人员类型排在搜索框右侧。
+        </p>
+        <el-button
+          type="primary"
+          size="small"
+          @click="demo8.visible = true"
+        >打开「自定义筛选布局」</el-button>
+        <pre class="code-block">{{ demo8.code }}</pre>
+        <ResultArea
+          :result="demo8.result"
+          title="示例 8 选中结果"
+        />
+        <SelectTreePanel
+          :visible.sync="demo8.visible"
+          select-type="person"
+          filter-layout="name, personType"
+          :fetch-api="fetchPersonTree"
+          @confirm="items => demo8.result = items"
+        />
+      </div>
+
+      <!-- 示例 9：开启右侧已选筛选 rightFilter -->
+      <div class="example">
+        <h3 class="sub-title">示例 9：开启右侧已选筛选 (rightFilter)</h3>
+        <p class="hint">
+          <code>rightFilter</code> 默认 <code>false</code> 不展示右侧筛选框。传 <code>:right-filter="true"</code> 后，
+          右侧已选列表顶部出现搜索框，可按名称筛选已选人员；此时点击「清空」只清除筛选结果，清空筛选词后再点则清空全部。
+          建议先勾选多名人员，再在右侧搜索体验。
+        </p>
+        <el-button
+          type="success"
+          size="small"
+          @click="demo9.visible = true"
+        >打开「右侧可筛选」</el-button>
+        <pre class="code-block">{{ demo9.code }}</pre>
+        <ResultArea
+          :result="demo9.result"
+          title="示例 9 选中结果"
+        />
+        <SelectTreePanel
+          :visible.sync="demo9.visible"
+          select-type="person"
+          :right-filter="true"
+          :fetch-api="fetchPersonTree"
+          @confirm="items => demo9.result = items"
+        />
+      </div>
     </section>
   </div>
 </template>
@@ -478,6 +534,8 @@ export default {
         { name: 'downloadApi', type: 'Function', default: 'null', desc: '下载处理 (items) => void，传函数引用；与 @download 二选一' },
         { name: 'maxCount', type: 'Number', default: '0', desc: '最大可选数量，0 不限制' },
         { name: 'showPayStructure', type: 'Boolean', default: 'true', desc: '是否显示「计薪方式」筛选项，false 时另两项等分整行' },
+        { name: 'filterLayout', type: 'String', default: "'name, personType, classManagerId, payStructure'", desc: "左侧筛选布局，逗号分隔按顺序渲染；可选 key：name(搜索)/personType(人员类型)/classManagerId(排班)/payStructure(计薪)" },
+        { name: 'rightFilter', type: 'Boolean', default: 'false', desc: '是否显示右侧「已选人员」筛选框，默认不展示；开启后可按名称筛选并支持只清空筛选结果' },
         { name: 'virtualScrollThreshold', type: 'Number', default: '100', desc: '已选列表虚拟滚动阈值，person 模式且 >= 此值时启用' },
         { name: 'asyncThreshold', type: 'Number', default: '50', desc: '全选/清空异步阈值，>= 此值时走 loading 遮罩异步路径' },
         { name: 'selectAllLimit', type: 'Number', default: '1000', desc: '一键全选人数上限，超过提示不执行' },
@@ -507,7 +565,8 @@ export default {
   // ==== 人员节点扩展字段 ====
   jobNo: 'EMP1001',                // 工号
   classManagerId: '1',             // 排班：有值=已排班 | 空=未排班
-  payStructure: '60010001'         // 计薪：'60010001'=时薪 | '60010002'=月薪
+  payStructure: '60010001',        // 计薪：'60010001'=时薪 | '60010002'=月薪
+  perType: '50010002'              // 人员类型：对应人员类型下拉的 CODEITEMID（无则不参与类型筛选）
 }`,
       confirmReturnFormat: `// 选人员模式
 [
@@ -624,6 +683,28 @@ export default {
   select-type="person"
   :fetch-api="fetchPersonTree"
   @change="items => result = items"
+/>`
+      },
+      demo8: {
+        visible: false,
+        result: [],
+        code: `<SelectTreePanel
+  :visible.sync="showDialog"
+  select-type="person"
+  filter-layout="name, personType"
+  :fetch-api="fetchPersonTree"
+  @confirm="items => result = items"
+/>`
+      },
+      demo9: {
+        visible: false,
+        result: [],
+        code: `<SelectTreePanel
+  :visible.sync="showDialog"
+  select-type="person"
+  :right-filter="true"
+  :fetch-api="fetchPersonTree"
+  @confirm="items => result = items"
 />`
       }
     }

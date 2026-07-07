@@ -31,60 +31,90 @@
       </div>
 
       <!--
-        选人员模式：搜索 + 两个筛选下拉
-        布局：三项在同一行用 flex 等分（flex:1）；
-             计薪方式由 showPayStructure 控制显隐，隐藏后剩余两项自动等分整行宽度。
+        选人员模式：按 filterLayout 配置顺序渲染筛选项
+        - 通过 filterLayout 字符串控制显示哪些筛选框及顺序（类似 element-ui 的 layout）
+        - 支持的 key：name(名称/工号搜索) / personType(人员类型) / classManagerId(排班状态) / payStructure(计薪方式)
+        - payStructure 额外受 showPayStructure 控制：为 false 时即使 layout 含 payStructure 也隐藏
+        - 各项 flex 等分（flex:1），隐藏后剩余项自动等分整行宽度
       -->
       <div
         v-if="selectType === 'person'"
         class="filter-area"
       >
         <div class="filter-row">
-          <el-input
-            v-model="searchText"
-            prefix-icon="el-icon-search"
-            placeholder="请输入人员名称,工号搜索"
-            clearable
-            size="small"
-            class="filter-cell filter-input"
-            @input="debouncedPersonSearch"
-            @clear="runPersonSearch"
-          />
-          <el-select
-            v-model="filterClassManagerId"
-            placeholder="排班状态"
-            clearable
-            size="small"
-            class="filter-cell"
-            @change="runPersonSearch"
-          >
-            <el-option
-              label="已排班"
-              value="1"
+          <template v-for="key in filterLayoutList">
+            <!-- 名称/工号搜索 -->
+            <el-input
+              v-if="key === 'name'"
+              :key="key"
+              v-model="searchText"
+              prefix-icon="el-icon-search"
+              placeholder="请输入人员名称,工号搜索"
+              clearable
+              size="small"
+              class="filter-cell filter-input"
+              @input="debouncedPersonSearch"
+              @clear="runPersonSearch"
             />
-            <el-option
-              label="未排班"
-              value="0"
-            />
-          </el-select>
-          <el-select
-            v-if="showPayStructure"
-            v-model="filterPayStructure"
-            placeholder="计薪方式"
-            clearable
-            size="small"
-            class="filter-cell"
-            @change="runPersonSearch"
-          >
-            <el-option
-              label="时薪"
-              value="60010001"
-            />
-            <el-option
-              label="月薪"
-              value="60010002"
-            />
-          </el-select>
+            <!-- 人员类型 -->
+            <el-select
+              v-else-if="key === 'personType'"
+              :key="key"
+              v-model="selectedPersonType"
+              placeholder="全部人员类型"
+              clearable
+              size="small"
+              class="filter-cell"
+              @change="runPersonSearch"
+            >
+              <el-option
+                v-for="item in personTypeList"
+                :key="item.CODEITEMID"
+                :label="item.CODEITEMNAME"
+                :value="item.CODEITEMID"
+              />
+            </el-select>
+            <!-- 排班状态 -->
+            <el-select
+              v-else-if="key === 'classManagerId'"
+              :key="key"
+              v-model="filterClassManagerId"
+              placeholder="排班状态"
+              clearable
+              size="small"
+              class="filter-cell"
+              @change="runPersonSearch"
+            >
+              <el-option
+                label="已排班"
+                value="1"
+              />
+              <el-option
+                label="未排班"
+                value="0"
+              />
+            </el-select>
+            <!-- 计薪方式（额外受 showPayStructure 控制） -->
+            <el-select
+              v-else-if="key === 'payStructure' && showPayStructure"
+              :key="key"
+              v-model="filterPayStructure"
+              placeholder="计薪方式"
+              clearable
+              size="small"
+              class="filter-cell"
+              @change="runPersonSearch"
+            >
+              <el-option
+                label="时薪"
+                value="60010001"
+              />
+              <el-option
+                label="月薪"
+                value="60010002"
+              />
+            </el-select>
+          </template>
         </div>
       </div>
 
@@ -135,7 +165,7 @@
       <div class="panel-header">
         <span class="panel-title">{{ rightTitle }}</span>
         <span class="panel-count">
-          已选 <em>{{ selectedItems.length }}</em>
+          已选 <em>{{ filteredSelectedItems.length }}</em>
           {{ selectType === "person" ? "个人员" : "个组织" }}
         </span>
         <el-button
@@ -144,8 +174,22 @@
           class="btn-clear"
           @click="handleClear"
         >
-          <i class="el-icon-delete" /> 清空
+          <i class="el-icon-delete" /> {{ rightSearchKeyword ? '清空筛选结果' : '清空' }}
         </el-button>
+      </div>
+      <!-- ===== 新增：右侧筛选输入框（由 rightFilter 控制显隐，默认不展示） ===== -->
+      <div
+        v-if="selectType === 'person' && rightFilter"
+        class="right-filter-area"
+      >
+        <el-input
+          v-model="rightSearchKeyword"
+          prefix-icon="el-icon-search"
+          placeholder="搜索已选人员"
+          clearable
+          size="small"
+          class="right-filter-input"
+        />
       </div>
       <div
         ref="selectedList"
@@ -189,7 +233,7 @@
         </div>
         <template v-else>
           <div
-            v-for="item in selectedItems"
+            v-for="item in filteredSelectedItems"
             :key="item.id"
             class="selected-item"
           >
@@ -233,6 +277,11 @@ const MIN_LOADING_DURATION = 400;
 // 默认 300：经验值，几百节点以内 setCheckedKeys 是毫秒级、无需遮罩；
 //          上千节点（如 3000 人场景）必然卡顿，必须用 loading 覆盖。
 const TREE_SIZE_THRESHOLD = 300;
+// ===== 新增：左侧筛选项布局默认值 =====
+// 类似 element-ui 的 layout，按字符串顺序渲染对应筛选框，逗号分隔。
+// 支持的 key：name(名称/工号搜索) / personType(人员类型) / classManagerId(排班状态) / payStructure(计薪方式)
+// 默认全部显示，保持向后兼容。
+const DEFAULT_FILTER_LAYOUT = "name, personType, classManagerId, payStructure";
 
 export default {
   name: "PanelBody",
@@ -257,6 +306,15 @@ export default {
     // 是否显示「计薪方式」筛选下拉。
     // false 时该项隐藏，搜索框与排班状态自动等分整行宽度（依赖 flex:1 实现）
     showPayStructure: { type: Boolean, default: true },
+    // ===== 新增：左侧筛选项布局配置 =====
+    // 类似 element-ui 的 layout，用逗号分隔的字符串按顺序控制左侧筛选框的显示与排列。
+    // 支持的 key：'name'(名称/工号搜索) / 'personType'(人员类型) / 'classManagerId'(排班状态) / 'payStructure'(计薪方式)
+    // 示例：filterLayout="name, personType" 只显示搜索框和人员类型两项。
+    // 注意：payStructure 额外受 showPayStructure 控制，为 false 时即使 layout 含 payStructure 也隐藏。
+    filterLayout: { type: String, default: DEFAULT_FILTER_LAYOUT },
+    // ===== 新增：是否显示右侧「已选人员」筛选框 =====
+    // 默认 false（不展示）；传 true 时在右侧已选列表顶部显示按名称筛选的搜索框。
+    rightFilter: { type: Boolean, default: false },
     // ===== 新增（优化项 7 - 可配置）=====
     // 异步阈值：可见人员数 >= 此值时，全选/清空走 loading 异步路径
     // 0 表示禁用阈值，所有数据量都走异步（强制显示 loading）
@@ -301,6 +359,18 @@ export default {
       expandedKeys: [], // 默认展开的节点 ID
       disabledIdSet: new Set(), // 禁用项 ID 集合（仅 edit-disabled 模式有值）
       totalPersonCount: 0, // 人员总数（loadData 后计算一次缓存）
+      // ===== 新增：人员类型筛选相关 =====
+      personTypeList: [
+        { CODEITEMID: '50010001', CODEITEMNAME: '合伙人' },
+        { CODEITEMID: '50010002', CODEITEMNAME: '员工' },
+        { CODEITEMID: '50010003', CODEITEMNAME: '实习生' },
+        { CODEITEMID: '50010004', CODEITEMNAME: '高管' },
+        { CODEITEMID: '50010005', CODEITEMNAME: '总监' },
+        { CODEITEMID: '50010006', CODEITEMNAME: '临时工' }
+      ], // 人员类型选项列表（模拟数据）
+      selectedPersonType: '', // 当前选中的人员类型 ID
+      // ===== 新增：右侧已选人员筛选相关 =====
+      rightSearchKeyword: '' // 右侧搜索关键词
     };
   },
   computed: {
@@ -313,13 +383,34 @@ export default {
     treeProps() {
       return { children: "children", label: "name", disabled: "disabled" };
     },
+    // ===== 新增：解析 filterLayout 字符串为数组 =====
+    // 支持中英文逗号分隔、去空格；仅保留合法 key，防止误传导致渲染异常。
+    // 渲染顺序即数组顺序（对标 element-ui layout）。
+    filterLayoutList() {
+      const VALID_KEYS = ["name", "personType", "classManagerId", "payStructure"];
+      return (this.filterLayout || "")
+        .split(/[,，]/)
+        .map((s) => s.trim())
+        .filter((key) => VALID_KEYS.includes(key));
+    },
+    // ===== 新增：右侧已选人员筛选计算属性 =====
+    filteredSelectedItems() {
+      if (!this.rightSearchKeyword || !this.rightSearchKeyword.trim()) {
+        return this.selectedItems;
+      }
+      const keyword = this.rightSearchKeyword.trim().toLowerCase();
+      return this.selectedItems.filter((item) =>
+        item.name.toLowerCase().includes(keyword)
+      );
+    },
     // ===== 新增（优化项 2 - 虚拟滚动）=====
     // 是否启用虚拟滚动：仅「选人员模式」且已选项数 >= 阈值才启用，否则走原 v-for 全量渲染。
     // 业务约定：选组织模式不启用（机构数量通常远小于人员，全量渲染足够流畅）。
+    // 修改：使用 filteredSelectedItems 判断，确保筛选后的列表也能正确启用虚拟滚动
     useVirtualScroll() {
       return (
         this.selectType === "person" &&
-        this.selectedItems.length >= this.virtualScrollThreshold
+        this.filteredSelectedItems.length >= this.virtualScrollThreshold
       );
     },
     // 每行能容纳的卡片数（动态计算）。卡片宽度约 100px（含 gap），容器去掉左右 padding 20px
@@ -329,8 +420,9 @@ export default {
       return Math.max(1, Math.floor((this.containerWidth - 20) / 110));
     },
     // 总行数（用于撑出滚动条占位高度）
+    // 修改：使用 filteredSelectedItems 计算
     rowCount() {
-      return Math.ceil(this.selectedItems.length / this.itemsPerRow);
+      return Math.ceil(this.filteredSelectedItems.length / this.itemsPerRow);
     },
     // 占位总高度：行高 40px（卡片 32px + gap 8px）
     totalHeight() {
@@ -348,11 +440,12 @@ export default {
       );
     },
     // 当前应渲染的项切片（仅在 useVirtualScroll=true 时使用）
+    // 修改：使用 filteredSelectedItems 进行切片
     visibleItems() {
-      if (!this.useVirtualScroll) return this.selectedItems;
+      if (!this.useVirtualScroll) return this.filteredSelectedItems;
       const start = this.visibleRowStart * this.itemsPerRow;
       const end = this.visibleRowEnd * this.itemsPerRow;
-      return this.selectedItems.slice(start, end);
+      return this.filteredSelectedItems.slice(start, end);
     },
     // 可见切片的 translateY 偏移（让切片渲染在正确的滚动位置）
     visibleOffset() {
@@ -474,6 +567,10 @@ export default {
       try {
         const fetcher = this.fetchApi || getDefaultTreeList;
         let data = await fetcher({});
+        // ===== 新增：为人员数据添加 perType 属性（模拟数据） =====
+        if (this.selectType === "person") {
+          this.assignPersonTypes(data);
+        }
         if (this.selectType === "org") {
           // 就地剔除人员节点，使 treeData 与渲染节点引用一致
           data = this.stripPersons(data);
@@ -511,6 +608,54 @@ export default {
       } finally {
         this.loading = false;
       }
+    },
+
+    /**
+     * ===== 新增：为人员节点分配 perType 属性（模拟数据） =====
+     * 后续接口返回真实 perType 后可移除此方法。
+     * 从所有人员中随机挑选 500 人分配类型，其余保持无类型状态，模拟真实场景。
+     * 注意：仅当节点没有 perType 时才分配，避免覆盖接口已有的真实值。
+     *
+     * @param {Array} nodes 树数据
+     */
+    assignPersonTypes(nodes) {
+      if (!nodes || !nodes.length) return;
+
+      // 第一步：收集所有人员节点
+      const allPersons = [];
+      const stack = nodes.slice();
+      while (stack.length) {
+        const node = stack.pop();
+        if (node.type === "person" && !node.perType) {
+          allPersons.push(node);
+        }
+        if (node.children && node.children.length) {
+          for (const child of node.children) stack.push(child);
+        }
+      }
+
+      // 第二步：随机挑选 500 人（如果总人数不足 500，则全部分配）
+      const targetCount = Math.min(500, allPersons.length);
+      const selectedPersons = [];
+      const allIndexes = Array.from({ length: allPersons.length }, (_, i) => i);
+
+      // Fisher-Yates 洗牌算法随机选择
+      for (let i = 0; i < targetCount; i++) {
+        const randomIndex = Math.floor(Math.random() * (allIndexes.length - i)) + i;
+        [allIndexes[i], allIndexes[randomIndex]] = [allIndexes[randomIndex], allIndexes[i]];
+        selectedPersons.push(allPersons[allIndexes[i]]);
+      }
+
+      // 第三步：为选中的 500 人轮询分配类型
+      const typeIds = this.personTypeList.map((t) => t.CODEITEMID);
+      selectedPersons.forEach((person, index) => {
+        person.perType = typeIds[index % typeIds.length];
+      });
+
+      // eslint-disable-next-line no-console
+      console.log(
+        `[SelectTreePanel] 已为 ${selectedPersons.length}/${allPersons.length} 名人员分配 perType（模拟数据）`
+      );
     },
 
     /**
@@ -981,6 +1126,7 @@ export default {
         text: this.searchText,
         classManagerId: this.filterClassManagerId,
         payStructure: this.filterPayStructure,
+        personType: this.selectedPersonType, // 新增：人员类型筛选
       });
       // ===== 新增（需求 2）=====
       // 筛选后重算各组织的禁用状态：子树内无符合条件人员的组织禁用、不可勾选。
@@ -1005,7 +1151,7 @@ export default {
     /**
      * 树节点过滤函数（vue-easy-tree filter-node-method）
      * 选组织模式：仅按名称过滤
-     * 选人员模式：组织节点保留，人员节点按 关键词/排班/计薪 综合匹配
+     * 选人员模式：组织节点保留，人员节点按 关键词/排班/计薪/人员类型 综合匹配
      *
      * classManagerId 业务约定：有值=已排班（不论值是什么），null/空=未排班
      * 这里 filterClassManagerId='1' 时检查 !!data.classManagerId，'0' 时检查 !data.classManagerId
@@ -1015,8 +1161,8 @@ export default {
         if (!value) return true;
         return this.isOrgNode(data) && data.name.indexOf(value) !== -1;
       }
-      const { text, classManagerId, payStructure } = value || {};
-      if (!text && !classManagerId && !payStructure) return true;
+      const { text, classManagerId, payStructure, personType } = value || {};
+      if (!text && !classManagerId && !payStructure && !personType) return true;
       // 组织节点（org/cus）始终保留（作为人员节点的容器）
       if (this.isOrgNode(data)) return true;
       const keywords = this.parseKeywords(text);
@@ -1031,7 +1177,10 @@ export default {
         (classManagerId === "1" ? !!data.classManagerId : !data.classManagerId);
       const matchPayStructure =
         !payStructure || data.payStructure === payStructure;
-      return matchText && matchClassManagerId && matchPayStructure;
+      // 新增：人员类型筛选逻辑
+      const matchPersonType =
+        !personType || data.perType === personType;
+      return matchText && matchClassManagerId && matchPayStructure && matchPersonType;
     },
 
     /**
@@ -1055,6 +1204,9 @@ export default {
 
     /**
      * 一键清空（保留 disabled 项），选组织模式下恢复所有节点可选
+     * ===== 新增：支持右侧筛选后的智能清空 =====
+     * - 有筛选关键词：只清空筛选结果
+     * - 无筛选关键词：清空所有已选项
      * ===== 方案 2 =====
      * 是否走 loading 由「整树节点数」决定（shouldShowLoadingForTree），而非已选人数 ——
      * 清空的耗时来自 setCheckedKeys 遍历整树 + org 模式 enableAllNodes 递归，与已选人数无关
@@ -1063,6 +1215,35 @@ export default {
     handleClear() {
       // loading 期间忽略重复点击
       if (this.loading) return;
+
+      // ===== 新增：右侧筛选模式下，只清空筛选结果 =====
+      if (this.rightSearchKeyword && this.rightSearchKeyword.trim()) {
+        // 有筛选关键词：只清空筛选后的数据
+        const idsToRemove = this.filteredSelectedItems.map((item) => item.id);
+        this.selectedItems = this.selectedItems.filter(
+          (item) => !idsToRemove.includes(item.id)
+        );
+        // 取消树的勾选状态
+        idsToRemove.forEach((id) => {
+          this.$refs.tree.setChecked(id, false);
+        });
+        // 选组织模式：恢复被移除组织的下级可选
+        if (this.selectType === "org") {
+          idsToRemove.forEach((id) => {
+            const treeNode = this.findNodeById(this.treeData, id);
+            if (treeNode) this.enableDescendants(treeNode);
+          });
+          // 重新对其他已选组织的下级禁用
+          this.selectedItems.forEach((selected) => {
+            const selNode = this.findNodeById(this.treeData, selected.id);
+            if (selNode) this.disableDescendants(selNode);
+          });
+        }
+        this.emitChange();
+        return;
+      }
+
+      // ===== 原有逻辑：无筛选时清空全部 =====
       // ===== 修改（方案 2 - loading 判定按树规模 + 覆盖 setCheckedKeys）=====
       // 旧逻辑用「已选人数 < ASYNC_THRESHOLD」判断，但清空的耗时同样来自 setCheckedKeys
       // 遍历整树 + org 模式 enableAllNodes 递归，与已选人数无关（筛选后已选很少也照样卡）。
@@ -1290,7 +1471,10 @@ export default {
         const matchPayStructure =
           !this.filterPayStructure ||
           p.payStructure === this.filterPayStructure;
-        return matchText && matchClassManagerId && matchPayStructure;
+        // 新增：人员类型筛选逻辑
+        const matchPersonType =
+          !this.selectedPersonType || p.perType === this.selectedPersonType;
+        return matchText && matchClassManagerId && matchPayStructure && matchPersonType;
       });
     },
 
@@ -1556,6 +1740,14 @@ export default {
     flex: 1;
     // 防止 el-input/el-select 自身默认 min-width 撑破等分
     min-width: 0;
+  }
+}
+// ===== 新增：右侧筛选输入框样式 =====
+.right-filter-area {
+  padding: 8px 10px;
+  border-bottom: 1px solid #ebeef5;
+  .right-filter-input {
+    width: 100%;
   }
 }
 .tree-wrap {

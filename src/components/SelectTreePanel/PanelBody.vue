@@ -916,7 +916,8 @@ export default {
       const hasFilter = !!(
         this.searchText.trim() ||
         this.filterClassManagerId ||
-        this.filterPayStructure
+        this.filterPayStructure ||
+        this.selectedPersonType
       );
       // 仅在有筛选时才构建匹配集合（无筛选时全部命中，无需计算，省一次整表过滤）
       const matchedIdSet = hasFilter
@@ -1069,7 +1070,8 @@ export default {
       const hasFilter = !!(
         this.searchText.trim() ||
         this.filterClassManagerId ||
-        this.filterPayStructure
+        this.filterPayStructure ||
+        this.selectedPersonType
       );
       const applyChecked = () => {
         // ===== 临时埋点（性能实测，验证后删除）=====

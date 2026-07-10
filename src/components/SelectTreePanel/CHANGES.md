@@ -1,350 +1,204 @@
-# SelectTreePanel 组件改动说明
+# SelectTreePanel 组件改动说明 · 右侧三条件筛选
 
 > 本文档记录本次需求对 `SelectTreePanel` 组件的全部改动，方便复制到真实项目中使用。
 > **涉及文件**：
 > - `src/components/SelectTreePanel/PanelBody.vue`（主改动）
-> - `src/components/SelectTreePanel/index.vue`（新增 prop 透传）
-> - `src/views/select-tree-demo/index.vue`（演示文档页，示例 8 / 9）
+> - `src/views/select-tree-demo/index.vue`（示例 9 文案更新，可选）
 
 ## 需求概述
 
-1. **左侧「人员类型」筛选**：内置人员类型下拉，按人员 `perType` 字段过滤
-2. **右侧已选人员名称筛选**：`rightFilter=true` 开启；有筛选时「清空」只清筛选结果，无筛选时清空全部
-3. **左侧筛选布局可配置**：`filterLayout` 字符串按顺序控制左侧筛选框显示与排列（对标 element-ui 的 `layout`）
-4. **模拟数据**：15000 人中随机挑选 500 人分配 `perType`（后续接口对接后可移除）
+在原「右侧已选人员名称筛选」的基础上，把右侧筛选升级为**三条件筛选**，与左侧筛选项对齐（除人员类型外）：
+
+1. **姓名/工号查询**：中英文逗号分隔，最多 50 个
+2. **排班状态筛选**：已排班 / 未排班
+3. **计薪方式筛选**：时薪 / 月薪（与左侧一致，受 `showPayStructure` 控制）
+
+交互规则：
+
+- 三条件叠加过滤右侧「已选人员」列表
+- 点击「清空」：只清空**符合当前筛选条件**的人员
+- 只有**所有筛选条件都为空**时，「清空」才清空全部
+- 显隐仍由 `rightFilter` 总开关控制（默认 `false` 不展示）
+
+> **左右完全隔离**：右侧筛选只过滤「已选列表」，不触碰左侧树的 `runPersonSearch` / `filterNode` / `getFilteredVisiblePersons`。
+> **虚拟滚动自动生效**：右侧虚拟滚动相关 computed 已全部基于 `filteredSelectedItems`，扩展该 computed 后无需额外改动。
 
 ---
 
-## 一、`PanelBody.vue` 顶部常量
+## 一、`PanelBody.vue` — `data()` 新增字段
 
-在 `TREE_SIZE_THRESHOLD` 常量后新增：
-
-```javascript
-// ===== 新增：左侧筛选项布局默认值 =====
-// 类似 element-ui 的 layout，按字符串顺序渲染对应筛选框，逗号分隔。
-// 支持的 key：name(名称/工号搜索) / personType(人员类型) / classManagerId(排班状态) / payStructure(计薪方式)
-// 默认全部显示，保持向后兼容。
-const DEFAULT_FILTER_LAYOUT = "name, personType, classManagerId, payStructure";
-```
-
----
-
-## 二、`PanelBody.vue` — `props` 新增
-
-在 `showPayStructure` prop 后新增两个 prop：
+将原来的单个 `rightSearchKeyword` 扩展为三个独立字段（**不复用左侧 `filterClassManagerId` / `filterPayStructure`**，避免左右串扰）：
 
 ```javascript
-// ===== 新增：左侧筛选项布局配置 =====
-// 类似 element-ui 的 layout，用逗号分隔的字符串按顺序控制左侧筛选框的显示与排列。
-// 支持的 key：'name'(名称/工号搜索) / 'personType'(人员类型) / 'classManagerId'(排班状态) / 'payStructure'(计薪方式)
-// 示例：filterLayout="name, personType" 只显示搜索框和人员类型两项。
-// 注意：payStructure 额外受 showPayStructure 控制，为 false 时即使 layout 含 payStructure 也隐藏。
-filterLayout: { type: String, default: DEFAULT_FILTER_LAYOUT },
-// ===== 新增：是否显示右侧「已选人员」筛选框 =====
-// 默认 false（不展示）；传 true 时在右侧已选列表顶部显示按名称筛选的搜索框。
-rightFilter: { type: Boolean, default: false },
-```
-
----
-
-## 三、`PanelBody.vue` — `data()` 新增字段
-
-在 `totalPersonCount` 后追加：
-
-```javascript
-// ===== 新增：人员类型筛选相关 =====
-personTypeList: [
-  { CODEITEMID: '50010001', CODEITEMNAME: '合伙人' },
-  { CODEITEMID: '50010002', CODEITEMNAME: '员工' },
-  { CODEITEMID: '50010003', CODEITEMNAME: '实习生' },
-  { CODEITEMID: '50010004', CODEITEMNAME: '高管' },
-  { CODEITEMID: '50010005', CODEITEMNAME: '总监' },
-  { CODEITEMID: '50010006', CODEITEMNAME: '临时工' }
-], // 人员类型选项列表（模拟数据，后续改为接口获取）
-selectedPersonType: '', // 当前选中的人员类型 ID
 // ===== 新增：右侧已选人员筛选相关 =====
-rightSearchKeyword: '' // 右侧搜索关键词
+rightSearchKeyword: '', // 右侧姓名/工号关键词（中英文逗号分隔，最多50）
+rightClassManagerId: '', // 右侧排班状态筛选：'1'=已排班，'0'=未排班，''=全部
+rightPayStructure: '' // 右侧计薪方式筛选：'60010001'=时薪，'60010002'=月薪
 ```
 
-> **接口对接提示**：`personTypeList` 后续改为接口返回的 `data` 数组即可，字段名保持 `CODEITEMID` / `CODEITEMNAME`。
+---
+
+## 二、`PanelBody.vue` — `computed` 改动
+
+### 2.1 新增 `hasRightFilter`（右侧是否存在任一筛选条件）
+
+供「清空逻辑」和「按钮文案」共用：
+
+```javascript
+// ===== 新增：右侧是否存在任一筛选条件（供清空逻辑 / 按钮文案共用） =====
+hasRightFilter() {
+  return !!(
+    (this.rightSearchKeyword && this.rightSearchKeyword.trim()) ||
+    this.rightClassManagerId ||
+    this.rightPayStructure
+  );
+},
+```
+
+### 2.2 改造 `filteredSelectedItems`（右侧筛选核心，单条件 → 三条件叠加）
+
+```javascript
+// ===== 新增：右侧已选人员筛选计算属性（姓名工号 / 排班 / 计薪 三条件叠加） =====
+// 姓名/工号复用左侧 parseKeywords（中英文逗号分隔、区分大小写），最多 50 个静默截断。
+// 超限提示放在 watch.rightSearchKeyword 中，避免 computed 因 selectedItems 变化反复弹窗。
+// 虚拟滚动相关 computed 均基于本结果，故筛选后虚拟滚动自动生效。
+filteredSelectedItems() {
+  if (!this.hasRightFilter) {
+    return this.selectedItems;
+  }
+  // 与左侧一致：批量上限 50，超出取前 50
+  const keywords = this.parseKeywords(this.rightSearchKeyword).slice(0, 50);
+  return this.selectedItems.filter((item) => {
+    const matchText =
+      keywords.length === 0 ||
+      keywords.some(
+        (kw) =>
+          item.name.includes(kw) || (item.jobNo && item.jobNo.includes(kw))
+      );
+    const matchClassManagerId =
+      !this.rightClassManagerId ||
+      (this.rightClassManagerId === "1"
+        ? !!item.classManagerId
+        : !item.classManagerId);
+    const matchPayStructure =
+      !this.rightPayStructure ||
+      item.payStructure === this.rightPayStructure;
+    return matchText && matchClassManagerId && matchPayStructure;
+  });
+},
+```
+
+> **为什么 `$message` 不放在这里**：`filteredSelectedItems` 依赖 `selectedItems`，每次增删人员都会重新求值。若把「超 50」提示写在 computed 里，会导致移除人员时也反复弹窗。故把提示移到下方 watch。
+
+> **依赖前提**：`selectedItems` 每一项都已带 `jobNo` / `classManagerId` / `payStructure` 字段（由 `addPersonToSelected` 写入），因此右侧无需改数据结构即可过滤。
+
+---
+
+## 三、`PanelBody.vue` — `watch` 新增超限提示
+
+在 `watch` 里新增对 `rightSearchKeyword` 的监听，只在用户改关键词时提示一次（不受 `selectedItems` 变化影响）：
+
+```javascript
+watch: {
+  useVirtualScroll(enabled) {
+    if (enabled) this.$nextTick(() => this.measureViewport());
+  },
+  // ===== 新增：右侧关键词超 50 个时提示一次（放 watch 避免 computed 反复弹窗） =====
+  rightSearchKeyword(val) {
+    if (this.parseKeywords(val).length > 50) {
+      this.$message.warning("批量搜索上限为50人，已截取前50个");
+    }
+  },
+},
+```
 
 ---
 
 ## 四、`PanelBody.vue` — 模板改动
 
-### 4.1 左侧筛选区：改为按 `filterLayout` 顺序渲染
+### 4.1 右侧筛选区：单输入框 → 三控件
 
-将原来固定顺序的「搜索框 + 三个下拉」整段，替换为 `v-for` 遍历 `filterLayoutList` 动态渲染：
-
-```vue
-<!--
-  选人员模式：按 filterLayout 配置顺序渲染筛选项
-  - 通过 filterLayout 字符串控制显示哪些筛选框及顺序（类似 element-ui 的 layout）
-  - 支持的 key：name(名称/工号搜索) / personType(人员类型) / classManagerId(排班状态) / payStructure(计薪方式)
-  - payStructure 额外受 showPayStructure 控制：为 false 时即使 layout 含 payStructure 也隐藏
-  - 各项 flex 等分（flex:1），隐藏后剩余项自动等分整行宽度
--->
-<div
-  v-if="selectType === 'person'"
-  class="filter-area"
->
-  <div class="filter-row">
-    <template v-for="key in filterLayoutList">
-      <!-- 名称/工号搜索 -->
-      <el-input
-        v-if="key === 'name'"
-        :key="key"
-        v-model="searchText"
-        prefix-icon="el-icon-search"
-        placeholder="请输入人员名称,工号搜索"
-        clearable
-        size="small"
-        class="filter-cell filter-input"
-        @input="debouncedPersonSearch"
-        @clear="runPersonSearch"
-      />
-      <!-- 人员类型 -->
-      <el-select
-        v-else-if="key === 'personType'"
-        :key="key"
-        v-model="selectedPersonType"
-        placeholder="全部人员类型"
-        clearable
-        size="small"
-        class="filter-cell"
-        @change="runPersonSearch"
-      >
-        <el-option
-          v-for="item in personTypeList"
-          :key="item.CODEITEMID"
-          :label="item.CODEITEMNAME"
-          :value="item.CODEITEMID"
-        />
-      </el-select>
-      <!-- 排班状态 -->
-      <el-select
-        v-else-if="key === 'classManagerId'"
-        :key="key"
-        v-model="filterClassManagerId"
-        placeholder="排班状态"
-        clearable
-        size="small"
-        class="filter-cell"
-        @change="runPersonSearch"
-      >
-        <el-option label="已排班" value="1" />
-        <el-option label="未排班" value="0" />
-      </el-select>
-      <!-- 计薪方式（额外受 showPayStructure 控制） -->
-      <el-select
-        v-else-if="key === 'payStructure' && showPayStructure"
-        :key="key"
-        v-model="filterPayStructure"
-        placeholder="计薪方式"
-        clearable
-        size="small"
-        class="filter-cell"
-        @change="runPersonSearch"
-      >
-        <el-option label="时薪" value="60010001" />
-        <el-option label="月薪" value="60010002" />
-      </el-select>
-    </template>
-  </div>
-</div>
-```
-
-### 4.2 右侧已选区改动
-
-**（1）已选数量改用 `filteredSelectedItems.length`**（筛选后显示筛选数量）：
+将原来 `.right-filter-area` 里的单个 `el-input`，替换为「姓名工号 + 排班 + 计薪」三控件（计薪 `v-if="showPayStructure"` 与左侧一致受控）：
 
 ```vue
-<span class="panel-count">
-  已选 <em>{{ filteredSelectedItems.length }}</em>
-  {{ selectType === "person" ? "个人员" : "个组织" }}
-</span>
-```
-
-**（2）清空按钮文本动态化**（提示当前清空范围）：
-
-```vue
-<el-button type="text" size="small" class="btn-clear" @click="handleClear">
-  <i class="el-icon-delete" /> {{ rightSearchKeyword ? '清空筛选结果' : '清空' }}
-</el-button>
-```
-
-**（3）在 `panel-header` 之后、`selected-list` 之前，新增筛选框（由 `rightFilter` 控制显隐）**：
-
-```vue
-<!-- ===== 新增：右侧筛选输入框（由 rightFilter 控制显隐，默认不展示） ===== -->
+<!-- ===== 右侧筛选区（由 rightFilter 控制显隐，默认不展示）：姓名工号 / 排班 / 计薪 ===== -->
 <div
   v-if="selectType === 'person' && rightFilter"
   class="right-filter-area"
 >
-  <el-input
-    v-model="rightSearchKeyword"
-    prefix-icon="el-icon-search"
-    placeholder="搜索已选人员"
-    clearable
-    size="small"
-    class="right-filter-input"
-  />
+  <div class="filter-row">
+    <!-- 姓名/工号（中英文逗号分隔，最多50） -->
+    <el-input
+      v-model="rightSearchKeyword"
+      prefix-icon="el-icon-search"
+      placeholder="姓名/工号，逗号分隔最多50"
+      clearable
+      size="small"
+      class="filter-cell"
+    />
+    <!-- 排班状态 -->
+    <el-select
+      v-model="rightClassManagerId"
+      placeholder="排班状态"
+      clearable
+      size="small"
+      class="filter-cell"
+    >
+      <el-option
+        label="已排班"
+        value="1"
+      />
+      <el-option
+        label="未排班"
+        value="0"
+      />
+    </el-select>
+    <!-- 计薪方式（与左侧一致受 showPayStructure 控制） -->
+    <el-select
+      v-if="showPayStructure"
+      v-model="rightPayStructure"
+      placeholder="计薪方式"
+      clearable
+      size="small"
+      class="filter-cell"
+    >
+      <el-option
+        label="时薪"
+        value="60010001"
+      />
+      <el-option
+        label="月薪"
+        value="60010002"
+      />
+    </el-select>
+  </div>
 </div>
 ```
 
-**（4）非虚拟滚动模式的 `v-for` 改用 `filteredSelectedItems`**：
+### 4.2 清空按钮文案动态化（判断从 `rightSearchKeyword` 改为 `hasRightFilter`）
 
 ```vue
-<template v-else>
-  <div
-    v-for="item in filteredSelectedItems"
-    :key="item.id"
-    class="selected-item"
-  >
+<el-button type="text" size="small" class="btn-clear" @click="handleClear">
+  <i class="el-icon-delete" /> {{ hasRightFilter ? '清空筛选结果' : '清空' }}
+</el-button>
 ```
+
+> 已选数量沿用 `filteredSelectedItems.length`（筛选后显示筛选数量），无需改动。
 
 ---
 
-## 五、`PanelBody.vue` — `computed` 改动
+## 五、`PanelBody.vue` — `handleClear` 判断条件改造
 
-### 5.1 新增 `filterLayoutList`（解析左侧布局字符串）
-
-在 `treeProps` 之后新增：
+把「是否处于筛选态」的判断从「仅看 `rightSearchKeyword`」改为「看 `hasRightFilter`」。分支内部的移除逻辑（移除 `filteredSelectedItems` 的 id + `setChecked(false)` + org 恢复下级可选）保持不变：
 
 ```javascript
-// ===== 新增：解析 filterLayout 字符串为数组 =====
-// 支持中英文逗号分隔、去空格；仅保留合法 key，防止误传导致渲染异常。
-// 渲染顺序即数组顺序（对标 element-ui layout）。
-filterLayoutList() {
-  const VALID_KEYS = ["name", "personType", "classManagerId", "payStructure"];
-  return (this.filterLayout || "")
-    .split(/[,，]/)
-    .map((s) => s.trim())
-    .filter((key) => VALID_KEYS.includes(key));
-},
-```
-
-### 5.2 新增 `filteredSelectedItems`（右侧筛选核心）
-
-```javascript
-// ===== 新增：右侧已选人员筛选计算属性 =====
-filteredSelectedItems() {
-  if (!this.rightSearchKeyword || !this.rightSearchKeyword.trim()) {
-    return this.selectedItems;
-  }
-  const keyword = this.rightSearchKeyword.trim().toLowerCase();
-  return this.selectedItems.filter((item) =>
-    item.name.toLowerCase().includes(keyword)
-  );
-},
-```
-
-### 5.3 虚拟滚动相关计算属性改用 `filteredSelectedItems`
-
-```javascript
-// useVirtualScroll
-useVirtualScroll() {
-  return (
-    this.selectType === "person" &&
-    this.filteredSelectedItems.length >= this.virtualScrollThreshold
-  );
-},
-// rowCount
-rowCount() {
-  return Math.ceil(this.filteredSelectedItems.length / this.itemsPerRow);
-},
-// visibleItems
-visibleItems() {
-  if (!this.useVirtualScroll) return this.filteredSelectedItems;
-  const start = this.visibleRowStart * this.itemsPerRow;
-  const end = this.visibleRowEnd * this.itemsPerRow;
-  return this.filteredSelectedItems.slice(start, end);
-},
-```
-
-> 这三处确保右侧筛选后虚拟滚动仍能正确工作（占位高度、切片渲染都基于筛选结果）。
-
----
-
-## 六、`PanelBody.vue` — `methods` 改动
-
-### 6.1 `loadData` 中新增 `perType` 分配调用
-
-在 `let data = await fetcher({});` 之后、`if (this.selectType === "org")` 之前插入：
-
-```javascript
-// ===== 新增：为人员数据添加 perType 属性（模拟数据） =====
-if (this.selectType === "person") {
-  this.assignPersonTypes(data);
-}
-```
-
-### 6.2 新增 `assignPersonTypes` 方法（模拟数据，接口对接后可删除）
-
-在 `stripPersons` 方法之前新增：
-
-```javascri
-
-### 6.3 `runPersonSearch` 中传入 `personType`
-
-`this.$refs.tree.filter({...})` 的参数对象增加一行：
-
-```javascript
-this.$refs.tree.filter({
-  text: this.searchText,
-  classManagerId: this.filterClassManagerId,
-  payStructure: this.filterPayStructure,
-  personType: this.selectedPersonType, // 新增：人员类型筛选
-});
-```
-
-### 6.4 `filterNode` 增加人员类型匹配（左侧树筛选）
-
-```javascript
-filterNode(value, data) {
-  if (this.selectType === "org") {
-    if (!value) return true;
-    return this.isOrgNode(data) && data.name.indexOf(value) !== -1;
-  }
-  const { text, classManagerId, payStructure, personType } = value || {};
-  if (!text && !classManagerId && !payStructure && !personType) return true;
-  if (this.isOrgNode(data)) return true;
-  const keywords = this.parseKeywords(text);
-  const matchText =
-    keywords.length === 0 ||
-    keywords.some(
-      (kw) => data.name.includes(kw) || (data.jobNo && data.jobNo.includes(kw))
-    );
-  const matchClassManagerId =
-    !classManagerId ||
-    (classManagerId === "1" ? !!data.classManagerId : !data.classManagerId);
-  const matchPayStructure =
-    !payStructure || data.payStructure === payStructure;
-  // 新增：人员类型筛选逻辑
-  const matchPersonType =
-    !personType || data.perType === personType;
-  return matchText && matchClassManagerId && matchPayStructure && matchPersonType;
-},
-```
-
-### 6.5 `handleClear` 支持筛选后的智能清空
-
-替换整个 `handleClear` 方法：
-
-```javascript
-/**
- * 一键清空（保留 disabled 项），选组织模式下恢复所有节点可选
- * ===== 新增：支持右侧筛选后的智能清空 =====
- * - 有筛选关键词：只清空筛选结果
- * - 无筛选关键词：清空所有已选项
- */
 handleClear() {
   // loading 期间忽略重复点击
   if (this.loading) return;
 
-  // ===== 新增：右侧筛选模式下，只清空筛选结果 =====
-  if (this.rightSearchKeyword && this.rightSearchKeyword.trim()) {
-    // 有筛选关键词：只清空筛选后的数据
+  // ===== 右侧存在任一筛选条件时，只清空筛选结果 =====
+  if (this.hasRightFilter) {
+    // 有筛选：只清空筛选后（filteredSelectedItems）的数据
     const idsToRemove = this.filteredSelectedItems.map((item) => item.id);
     this.selectedItems = this.selectedItems.filter(
       (item) => !idsToRemove.includes(item.id)
@@ -378,154 +232,75 @@ handleClear() {
 },
 ```
 
-### 6.6 `getFilteredVisiblePersons` 增加人员类型筛选（全选核心）
+> **仅改动首行判断** `if (this.rightSearchKeyword && this.rightSearchKeyword.trim())` → `if (this.hasRightFilter)`，其余保持原样。
 
-> **关键修复**：不加这段，筛选「合伙人」后点「全选」会选中所有人而非筛选后的人员。
+---
+ 
+## 八、`select-tree-demo/index.vue` — 示例页文案更新（可选）
 
-`return allPersons.filter((p) => {...})` 内，`matchPayStructure` 之后增加 `matchPersonType`：
+仅文案更新，无逻辑改动。三处：
+
+1. 顶部特性列表「右侧已选筛选」条目：
+
+```html
+<li><strong>右侧已选筛选</strong>：<code>rightFilter=true</code> 开启右侧「姓名工号 / 排班 / 计薪方式」三条件筛选；有筛选时「清空」只清符合筛选条件的人员，全部条件为空时才清空全部</li>
+```
+
+2. 示例 9 说明文案：
+
+```html
+<h3 class="sub-title">示例 9：开启右侧已选筛选 (rightFilter)</h3>
+<p class="hint">
+  <code>rightFilter</code> 默认 <code>false</code> 不展示右侧筛选框。传 <code>:right-filter="true"</code> 后，
+  右侧已选列表顶部出现三个筛选条件：<strong>姓名/工号</strong>（中英文逗号分隔，最多 50 个）、<strong>排班状态</strong>、<strong>计薪方式</strong>（计薪与左侧一致受 <code>showPayStructure</code> 控制）。
+  三条件叠加过滤已选人员；此时点击「清空」只清除<strong>符合筛选条件</strong>的人员，只有所有筛选条件都为空时才清空全部。
+  建议先勾选多名人员，再在右侧组合筛选体验。
+</p>
+```
+
+3. props 表格 `rightFilter` 描述：
 
 ```javascript
-getFilteredVisiblePersons() {
-  const allPersons = Array.isArray(this._allPersons)
-    ? this._allPersons
-    : this.flattenPersons(this.treeData);
-  const keywords = this.parseKeywords(this.searchText);
-  return allPersons.filter((p) => {
-    const matchText =
-      keywords.length === 0 ||
-      keywords.some(
-        (kw) => p.name.includes(kw) || (p.jobNo && p.jobNo.includes(kw))
-      );
-    const matchClassManagerId =
-      !this.filterClassManagerId ||
-      (this.filterClassManagerId === "1"
-        ? !!p.classManagerId
-        : !p.classManagerId);
-    const matchPayStructure =
-      !this.filterPayStructure ||
-      p.payStructure === this.filterPayStructure;
-    // 新增：人员类型筛选逻辑
-    const matchPersonType =
-      !this.selectedPersonType || p.perType === this.selectedPersonType;
-    return matchText && matchClassManagerId && matchPayStructure && matchPersonType;
-  });
-},
+{ name: 'rightFilter', type: 'Boolean', default: 'false', desc: '是否显示右侧「已选人员」筛选框，默认不展示；开启后可按姓名/工号、排班状态、计薪方式三条件筛选已选人员，并支持只清空符合筛选条件的人员' },
 ```
 
 ---
 
-## 七、`PanelBody.vue` — `<style>` 新增右侧筛选框样式
+## 九、改动清单速查表
 
-在 `.filter-area {...}` 之后新增：
-
-```less
-// ===== 新增：右侧筛选输入框样式 =====
-.right-filter-area {
-  padding: 8px 10px;
-  border-bottom: 1px solid #ebeef5;
-  .right-filter-input {
-    width: 100%;
-  }
-}
-```
-
----
-
-## 八、`index.vue` — 新增 prop 声明与透传
-
-### 8.1 `props` 新增
-
-在 `showPayStructure` prop 后新增：
-
-```javascript
-// 左侧筛选项布局配置（透传给 PanelBody）。
-// 类似 element-ui 的 layout，用逗号分隔字符串按顺序控制左侧筛选框显示与排列。
-// 支持的 key：'name' / 'personType' / 'classManagerId' / 'payStructure'。
-filterLayout: { type: String, default: 'name, personType, classManagerId, payStructure' },
-// 是否显示右侧「已选人员」筛选框（透传给 PanelBody）。默认 false 不展示。
-rightFilter: { type: Boolean, default: false }
-```
-
-### 8.2 两处 `<PanelBody>`（Dialog 模式 + 嵌入式模式）都增加透传
-
-```vue
-<PanelBody
-  ...
-  :show-pay-structure="showPayStructure"
-  :filter-layout="filterLayout"
-  :right-filter="rightFilter"
-  @change="handleChange"
-/>
-```
+| # | 位置 | 改动 | 漏了会怎样 |
+|---|------|------|-----------|
+| ① | `data()` | 由单字段扩为 3 个右侧筛选字段 | v-model 无处绑定 |
+| ② | `computed.hasRightFilter` | 新增「任一条件非空」判断 | 清空/文案无法判断筛选态 |
+| ③ | `computed.filteredSelectedItems` | 单条件 → 三条件叠加 | 排班/计薪筛选不生效 |
+| ④ | `watch.rightSearchKeyword` | 超 50 提示 | 无提示（不影响功能） |
+| ⑤ | 模板右侧筛选区 | 单输入框 → 3 控件 | 没有排班/计薪筛选框 |
+| ⑥ | 清空按钮文案 | 改用 `hasRightFilter` | 有排班/计薪筛选时文案不对 |
+| ⑦ | `handleClear` | 判断改用 `hasRightFilter` | 只用排班/计薪筛选时点清空会全清 |
+| ⑧ | `initPanel` / `reset` | 补重置 3 个右侧字段 | 重开弹窗残留右侧筛选 |
+| ⑨ | `<style>` | `.right-filter-area` 补等分样式 | 三控件不等分、排版乱 |
 
 ---
 
-## 九、使用示例
+## 十、设计要点（记忆点）
 
-```vue
-<!-- 只显示「搜索 + 人员类型」，且人员类型排在搜索框右侧 -->
-<SelectTreePanel
-  :visible.sync="visible"
-  select-type="person"
-  filter-layout="name, personType"
-  :fetch-api="fetchPersonTree"
-  @confirm="onConfirm"
-/>
-
-<!-- 开启右侧已选筛选 -->
-<SelectTreePanel
-  :visible.sync="visible"
-  select-type="person"
-  :right-filter="true"
-  :fetch-api="fetchPersonTree"
-  @confirm="onConfirm"
-/>
-
-<!-- 组合：自定义左侧布局 + 右侧筛选 -->
-<SelectTreePanel
-  :visible.sync="visible"
-  select-type="person"
-  filter-layout="name, personType, classManagerId"
-  :right-filter="true"
-  :fetch-api="fetchPersonTree"
-  @confirm="onConfirm"
-/>
-```
-
----
-
-## 十、`filterLayout` key 说明
-
-| key | 对应筛选框 | 备注 |
-|-----|-----------|------|
-| `name` | 名称/工号搜索框 | el-input，支持逗号分隔批量、防抖 |
-| `personType` | 人员类型下拉 | 按 `perType` 过滤 |
-| `classManagerId` | 排班状态下拉 | 已排班 / 未排班 |
-| `payStructure` | 计薪方式下拉 | 时薪 / 月薪，额外受 `showPayStructure` 控制 |
-
-- 顺序即字符串顺序，缺省的 key 不渲染
-- 非法 key 会被自动过滤，不会报错
-- 默认 `"name, personType, classManagerId, payStructure"`（全部显示，向后兼容）
+1. **右侧独立字段**：`rightClassManagerId` / `rightPayStructure` 与左侧 `filterClassManagerId` / `filterPayStructure` **完全分离**，左右筛选互不影响。
+2. **左右隔离**：右侧只过滤 `selectedItems`（已选列表），不碰左侧树过滤链路。
+3. **虚拟滚动零改动**：右侧虚拟滚动相关 computed 已基于 `filteredSelectedItems`，扩展后自动生效。
+4. **`$message` 移出 computed**：副作用放 `watch.rightSearchKeyword`，避免 `selectedItems` 变化时误触发弹窗。
+5. **计薪一致受控**：右侧计薪方式与左侧同样受 `showPayStructure` 控制。
 
 ---
 
 ## 十一、测试要点
 
-- [ ] `filterLayout` 默认时，左侧显示全部 4 个筛选框，顺序为 搜索/人员类型/排班/计薪
-- [ ] `filterLayout="name, personType"` 时只显示搜索框和人员类型两项，且按此顺序
-- [ ] `filterLayout` 含 `payStructure` 但 `showPayStructure=false` 时，计薪方式仍隐藏
-- [ ] 选择人员类型「合伙人」，左侧树只显示合伙人
-- [ ] 选择类型后点「全选」，只选中筛选后的人员（**非全部**）
-- [ ] 类型筛选可与名称搜索、排班状态、计薪方式叠加使用
+- [ ] `rightFilter=true` 时右侧出现三个筛选框：姓名工号 / 排班 / 计薪
 - [ ] `rightFilter=false`（默认）时右侧无筛选框
-- [ ] `rightFilter=true` 时右侧出现筛选框，输入名称已选列表实时筛选，数量同步更新
-- [ ] 有筛选关键词时点「清空筛选结果」，只清掉筛选出的项
-- [ ] 无筛选关键词时点「清空」，清空全部已选
+- [ ] `showPayStructure=false` 时右侧计薪方式隐藏，剩余两项自动等分
+- [ ] 姓名/工号支持中英文逗号分隔批量，超 50 个提示并只取前 50
+- [ ] 排班、计薪单独筛选 / 组合筛选，已选列表实时过滤，数量同步更新
+- [ ] 有筛选条件时点「清空」→ 只清掉符合条件的人员，其余保留
+- [ ] 所有筛选条件为空时点「清空」→ 清空全部已选
+- [ ] 只用排班（或计薪）筛选、不输姓名 → 点「清空」仍只清符合条件的人（验证 ⑦）
+- [ ] 关闭弹窗再打开 → 右侧三个筛选条件均已清空（验证 ⑧）
 - [ ] 已选 100+ 人时，右侧筛选后虚拟滚动正常渲染与滚动
-
----
-
-## 十二、接口对接备注
-
-1. **人员类型下拉数据**：将 `data().personTypeList` 改为接口返回值（保持字段 `CODEITEMID` / `CODEITEMNAME`）
-2. **人员 perType 字段**：接口应在每个人员节点返回真实 `perType`，届时**删除 `assignPersonTypes` 方法及其在 `loadData` 中的调用**

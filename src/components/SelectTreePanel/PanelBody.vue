@@ -174,22 +174,60 @@
           class="btn-clear"
           @click="handleClear"
         >
-          <i class="el-icon-delete" /> {{ rightSearchKeyword ? '清空筛选结果' : '清空' }}
+          <i class="el-icon-delete" /> {{ hasRightFilter ? '清空筛选结果' : '清空' }}
         </el-button>
       </div>
-      <!-- ===== 新增：右侧筛选输入框（由 rightFilter 控制显隐，默认不展示） ===== -->
+      <!-- ===== 右侧筛选区（由 rightFilter 控制显隐，默认不展示）：姓名工号 / 排班 / 计薪 ===== -->
       <div
         v-if="selectType === 'person' && rightFilter"
         class="right-filter-area"
       >
-        <el-input
-          v-model="rightSearchKeyword"
-          prefix-icon="el-icon-search"
-          placeholder="搜索已选人员"
-          clearable
-          size="small"
-          class="right-filter-input"
-        />
+        <div class="filter-row">
+          <!-- 姓名/工号（中英文逗号分隔，最多50） -->
+          <el-input
+            v-model="rightSearchKeyword"
+            prefix-icon="el-icon-search"
+            placeholder="姓名/工号，逗号分隔最多50"
+            clearable
+            size="small"
+            class="filter-cell"
+          />
+          <!-- 排班状态 -->
+          <el-select
+            v-model="rightClassManagerId"
+            placeholder="排班状态"
+            clearable
+            size="small"
+            class="filter-cell"
+          >
+            <el-option
+              label="已排班"
+              value="1"
+            />
+            <el-option
+              label="未排班"
+              value="0"
+            />
+          </el-select>
+          <!-- 计薪方式（与左侧一致受 showPayStructure 控制） -->
+          <el-select
+            v-if="showPayStructure"
+            v-model="rightPayStructure"
+            placeholder="计薪方式"
+            clearable
+            size="small"
+            class="filter-cell"
+          >
+            <el-option
+              label="时薪"
+              value="60010001"
+            />
+            <el-option
+              label="月薪"
+              value="60010002"
+            />
+          </el-select>
+        </div>
       </div>
       <div
         ref="selectedList"
@@ -370,7 +408,9 @@ export default {
       ], // 人员类型选项列表（模拟数据）
       selectedPersonType: '', // 当前选中的人员类型 ID
       // ===== 新增：右侧已选人员筛选相关 =====
-      rightSearchKeyword: '' // 右侧搜索关键词
+      rightSearchKeyword: '', // 右侧姓名/工号关键词（中英文逗号分隔，最多50）
+      rightClassManagerId: '', // 右侧排班状态筛选：'1'=已排班，'0'=未排班，''=全部
+      rightPayStructure: '' // 右侧计薪方式筛选：'60010001'=时薪，'60010002'=月薪
     };
   },
   computed: {
@@ -393,15 +433,41 @@ export default {
         .map((s) => s.trim())
         .filter((key) => VALID_KEYS.includes(key));
     },
-    // ===== 新增：右侧已选人员筛选计算属性 =====
+    // ===== 新增：右侧是否存在任一筛选条件（供清空逻辑 / 按钮文案共用） =====
+    hasRightFilter() {
+      return !!(
+        (this.rightSearchKeyword && this.rightSearchKeyword.trim()) ||
+        this.rightClassManagerId ||
+        this.rightPayStructure
+      );
+    },
+    // ===== 新增：右侧已选人员筛选计算属性（姓名工号 / 排班 / 计薪 三条件叠加） =====
+    // 姓名/工号复用左侧 parseKeywords（中英文逗号分隔、区分大小写），最多 50 个静默截断。
+    // 超限提示放在 watch.rightSearchKeyword 中，避免 computed 因 selectedItems 变化反复弹窗。
+    // 虚拟滚动相关 computed 均基于本结果，故筛选后虚拟滚动自动生效。
     filteredSelectedItems() {
-      if (!this.rightSearchKeyword || !this.rightSearchKeyword.trim()) {
+      if (!this.hasRightFilter) {
         return this.selectedItems;
       }
-      const keyword = this.rightSearchKeyword.trim().toLowerCase();
-      return this.selectedItems.filter((item) =>
-        item.name.toLowerCase().includes(keyword)
-      );
+      // 与左侧一致：批量上限 50，超出取前 50
+      const keywords = this.parseKeywords(this.rightSearchKeyword).slice(0, 50);
+      return this.selectedItems.filter((item) => {
+        const matchText =
+          keywords.length === 0 ||
+          keywords.some(
+            (kw) =>
+              item.name.includes(kw) || (item.jobNo && item.jobNo.includes(kw))
+          );
+        const matchClassManagerId =
+          !this.rightClassManagerId ||
+          (this.rightClassManagerId === "1"
+            ? !!item.classManagerId
+            : !item.classManagerId);
+        const matchPayStructure =
+          !this.rightPayStructure ||
+          item.payStructure === this.rightPayStructure;
+        return matchText && matchClassManagerId && matchPayStructure;
+      });
     },
     // ===== 新增（优化项 2 - 虚拟滚动）=====
     // 是否启用虚拟滚动：仅「选人员模式」且已选项数 >= 阈值才启用，否则走原 v-for 全量渲染。
@@ -459,6 +525,12 @@ export default {
     useVirtualScroll(enabled) {
       if (enabled) this.$nextTick(() => this.measureViewport());
     },
+    // ===== 新增：右侧关键词超 50 个时提示一次（放 watch 避免 computed 反复弹窗） =====
+    rightSearchKeyword(val) {
+      if (this.parseKeywords(val).length > 50) {
+        this.$message.warning("批量搜索上限为50人，已截取前50个");
+      }
+    },
   },
   mounted() {
     // ===== 新增（优化项 2 - 虚拟滚动）=====
@@ -508,6 +580,10 @@ export default {
       this.searchText = "";
       this.filterClassManagerId = "";
       this.filterPayStructure = "";
+      // 右侧已选筛选条件一并重置
+      this.rightSearchKeyword = "";
+      this.rightClassManagerId = "";
+      this.rightPayStructure = "";
       const disabled = this.editMode === "edit-disabled";
       this.disabledIdSet = disabled
         ? new Set(this.initialData.map((item) => item.id))
@@ -540,6 +616,10 @@ export default {
       this.searchText = "";
       this.filterClassManagerId = "";
       this.filterPayStructure = "";
+      // 右侧已选筛选条件一并重置
+      this.rightSearchKeyword = "";
+      this.rightClassManagerId = "";
+      this.rightPayStructure = "";
       // 搜索关键词缓存同步清空，避免下次打开时 filterNode 读到上次搜索的残留
       this._currentKeywords = null;
       // ===== 性能优化（优化项 1 - 关闭/取消卡死治本）=====
@@ -1218,9 +1298,9 @@ export default {
       // loading 期间忽略重复点击
       if (this.loading) return;
 
-      // ===== 新增：右侧筛选模式下，只清空筛选结果 =====
-      if (this.rightSearchKeyword && this.rightSearchKeyword.trim()) {
-        // 有筛选关键词：只清空筛选后的数据
+      // ===== 右侧存在任一筛选条件时，只清空筛选结果 =====
+      if (this.hasRightFilter) {
+        // 有筛选：只清空筛选后（filteredSelectedItems）的数据
         const idsToRemove = this.filteredSelectedItems.map((item) => item.id);
         this.selectedItems = this.selectedItems.filter(
           (item) => !idsToRemove.includes(item.id)
@@ -1744,12 +1824,20 @@ export default {
     min-width: 0;
   }
 }
-// ===== 新增：右侧筛选输入框样式 =====
+// ===== 右侧筛选区样式：姓名工号 / 排班 / 计薪 三列等分（与左侧 filter-area 一致） =====
 .right-filter-area {
   padding: 8px 10px;
   border-bottom: 1px solid #ebeef5;
-  .right-filter-input {
-    width: 100%;
+  // 三列等分容器；计薪方式由 showPayStructure 控制显隐，隐藏后剩余两项自动等分宽度
+  .filter-row {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .filter-cell {
+    flex: 1;
+    // 防止 el-input/el-select 自身默认 min-width 撑破等分
+    min-width: 0;
   }
 }
 .tree-wrap {

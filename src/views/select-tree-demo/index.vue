@@ -61,7 +61,7 @@
         <li><strong>筛选项可裁剪</strong>：<code>showPayStructure=false</code> 时隐藏计薪方式，剩余项自动等分</li>
         <li><strong>左侧筛选布局可配</strong>：<code>filterLayout</code> 字符串按顺序控制左侧筛选框显示与排列（对标 element-ui 的 <code>layout</code>）</li>
         <li><strong>人员类型筛选</strong>：内置「人员类型」下拉，按人员 <code>perType</code> 字段过滤（可通过 filterLayout 开关）</li>
-        <li><strong>右侧已选筛选</strong>：<code>rightFilter=true</code> 开启右侧按名称筛选；有筛选时「清空」只清筛选结果，无筛选时清空全部</li>
+        <li><strong>右侧已选筛选</strong>：<code>rightFilter=true</code> 开启右侧「姓名工号 / 排班 / 计薪方式」三条件筛选；有筛选时「清空」只清符合筛选条件的人员，全部条件为空时才清空全部</li>
       </ul>
 
       <h3 class="sub-title">1.3 典型使用场景</h3>
@@ -394,8 +394,9 @@ export default {
         <h3 class="sub-title">示例 9：开启右侧已选筛选 (rightFilter)</h3>
         <p class="hint">
           <code>rightFilter</code> 默认 <code>false</code> 不展示右侧筛选框。传 <code>:right-filter="true"</code> 后，
-          右侧已选列表顶部出现搜索框，可按名称筛选已选人员；此时点击「清空」只清除筛选结果，清空筛选词后再点则清空全部。
-          建议先勾选多名人员，再在右侧搜索体验。
+          右侧已选列表顶部出现三个筛选条件：<strong>姓名/工号</strong>（中英文逗号分隔，最多 50 个）、<strong>排班状态</strong>、<strong>计薪方式</strong>（计薪与左侧一致受 <code>showPayStructure</code> 控制）。
+          三条件叠加过滤已选人员；此时点击「清空」只清除<strong>符合筛选条件</strong>的人员，只有所有筛选条件都为空时才清空全部。
+          建议先勾选多名人员，再在右侧组合筛选体验。
         </p>
         <el-button
           type="success"
@@ -535,7 +536,7 @@ export default {
         { name: 'maxCount', type: 'Number', default: '0', desc: '最大可选数量，0 不限制' },
         { name: 'showPayStructure', type: 'Boolean', default: 'true', desc: '是否显示「计薪方式」筛选项，false 时另两项等分整行' },
         { name: 'filterLayout', type: 'String', default: "'name, personType, classManagerId, payStructure'", desc: "左侧筛选布局，逗号分隔按顺序渲染；可选 key：name(搜索)/personType(人员类型)/classManagerId(排班)/payStructure(计薪)" },
-        { name: 'rightFilter', type: 'Boolean', default: 'false', desc: '是否显示右侧「已选人员」筛选框，默认不展示；开启后可按名称筛选并支持只清空筛选结果' },
+        { name: 'rightFilter', type: 'Boolean', default: 'false', desc: '是否显示右侧「已选人员」筛选框，默认不展示；开启后可按姓名/工号、排班状态、计薪方式三条件筛选已选人员，并支持只清空符合筛选条件的人员' },
         { name: 'virtualScrollThreshold', type: 'Number', default: '100', desc: '已选列表虚拟滚动阈值，person 模式且 >= 此值时启用' },
         { name: 'asyncThreshold', type: 'Number', default: '50', desc: '全选/清空异步阈值，>= 此值时走 loading 遮罩异步路径' },
         { name: 'selectAllLimit', type: 'Number', default: '1000', desc: '一键全选人数上限，超过提示不执行' },

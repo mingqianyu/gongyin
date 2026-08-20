@@ -121,7 +121,9 @@ export default {
     // 支持的 key：'name' / 'personType' / 'classManagerId' / 'payStructure'。
     filterLayout: { type: String, default: 'name, personType, classManagerId, payStructure' },
     // 是否显示右侧「已选人员」筛选框（透传给 PanelBody）。默认 false 不展示。
-    rightFilter: { type: Boolean, default: false }
+    rightFilter: { type: Boolean, default: false },
+    // 自定义左下角校验错误文案。有值时优先展示；为空时按 selectType 自动生成默认文案
+    errorText: { type: String, default: '' }
   },
   data() {
     return {
@@ -135,6 +137,8 @@ export default {
       return this.selectType === 'person' ? '选择人员' : '选择组织'
     },
     validateErrorText() {
+      // 优先使用外部传入的自定义文案，为空时按 selectType 自动生成
+      if (this.errorText) return this.errorText
       return this.selectType === 'org'
         ? '所选机构存在已设置排班人员, 点击'
         : '所选人员范围存在已设置排班人员, 点击'

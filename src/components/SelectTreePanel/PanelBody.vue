@@ -5,18 +5,12 @@
     - 父组件 index.vue 通过 ref 调用 initPanel/getSelected/reset
     - selectedItems 变化通过 @change 抛给父组件
   -->
-  <div
-    v-loading="loading"
-    class="select-tree-panel"
-  >
+  <div v-loading="loading" class="select-tree-panel">
     <!-- ===== 左侧：筛选 + 树 ===== -->
     <div class="panel-left">
       <div class="panel-header">
         <span class="panel-title">{{ leftTitle }}</span>
-        <span
-          v-if="selectType === 'person'"
-          class="panel-count"
-        >
+        <span v-if="isPersonFilterMode" class="panel-count">
           共 <em>{{ totalPersonCount }}</em> 名人员
         </span>
         <el-button
@@ -31,16 +25,13 @@
       </div>
 
       <!--
-        选人员模式：按 filterLayout 配置顺序渲染筛选项
+        选人员 / personOrg 模式：按 filterLayout 配置顺序渲染筛选项
         - 通过 filterLayout 字符串控制显示哪些筛选框及顺序（类似 element-ui 的 layout）
-        - 支持的 key：name(名称/工号搜索) / personType(人员类型) / classManagerId(排班状态) / payStructure(计薪方式)
+        - 支持的 key：name(名称/工号搜索) / personType(人员类型) / classManagerId(排班状态) / payStructure(计薪方式) / employeeType(人员性质)
         - payStructure 额外受 showPayStructure 控制：为 false 时即使 layout 含 payStructure 也隐藏
         - 各项 flex 等分（flex:1），隐藏后剩余项自动等分整行宽度
       -->
-      <div
-        v-if="selectType === 'person'"
-        class="filter-area"
-      >
+      <div v-if="isPersonFilterMode" class="filter-area">
         <div class="filter-row">
           <template v-for="key in filterLayoutList">
             <!-- 名称/工号搜索 -->
@@ -85,14 +76,8 @@
               class="filter-cell"
               @change="runPersonSearch"
             >
-              <el-option
-                label="已排班"
-                value="1"
-              />
-              <el-option
-                label="未排班"
-                value="0"
-              />
+              <el-option label="已排班" value="1" />
+              <el-option label="未排班" value="0" />
             </el-select>
             <!-- 计薪方式（额外受 showPayStructure 控制） -->
             <el-select
@@ -105,13 +90,25 @@
               class="filter-cell"
               @change="runPersonSearch"
             >
+              <el-option label="时薪" value="60010001" />
+              <el-option label="月薪" value="60010002" />
+            </el-select>
+            <!-- 人员性质（按人员 natureOfWork 字段筛选） -->
+            <el-select
+              v-else-if="key === 'employeeType'"
+              :key="key"
+              v-model="selectedEmployeeType"
+              placeholder="人员性质"
+              clearable
+              size="small"
+              class="filter-cell"
+              @change="runPersonSearch"
+            >
               <el-option
-                label="时薪"
-                value="60010001"
-              />
-              <el-option
-                label="月薪"
-                value="60010002"
+                v-for="item in employeeTypeList"
+                :key="item.codeItemId"
+                :label="item.codeItemName"
+                :value="item.codeItemId"
               />
             </el-select>
           </template>
@@ -119,10 +116,7 @@
       </div>
 
       <!-- 选组织模式：仅搜索框 -->
-      <div
-        v-else
-        class="filter-area"
-      >
+      <div v-else class="filter-area">
         <el-input
           v-model="searchText"
           prefix-icon="el-icon-search"
@@ -140,8 +134,8 @@
           ref="tree"
           :data="treeData"
           show-checkbox
-          node-key="id"
-          :check-strictly="selectType === 'org'"
+          node-key="superIdAndUserId"
+          :check-strictly="isOrgSelectMode"
           :default-expanded-keys="expandedKeys"
           :props="treeProps"
           :filter-node-method="filterNode"
@@ -154,10 +148,7 @@
 
     <!-- ===== 中间分隔 icon ===== -->
     <div class="panel-middle">
-      <i
-        class="el-icon-sort"
-        style="transform: rotate(90deg)"
-      />
+      <i class="el-icon-sort" style="transform: rotate(90deg)" />
     </div>
 
     <!-- ===== 右侧：已选列表 ===== -->
@@ -174,7 +165,8 @@
           class="btn-clear"
           @click="handleClear"
         >
-          <i class="el-icon-delete" /> {{ hasRightFilter ? '清空筛选结果' : '清空' }}
+          <i class="el-icon-delete" />
+          {{ hasRightFilter ? "清空筛选结果" : "清空" }}
         </el-button>
       </div>
       <!-- ===== 右侧筛选区（由 rightFilter 控制显隐，默认不展示）：姓名工号 / 排班 / 计薪 ===== -->
@@ -200,14 +192,8 @@
             size="small"
             class="filter-cell"
           >
-            <el-option
-              label="已排班"
-              value="1"
-            />
-            <el-option
-              label="未排班"
-              value="0"
-            />
+            <el-option label="已排班" value="1" />
+            <el-option label="未排班" value="0" />
           </el-select>
           <!-- 计薪方式（与左侧一致受 showPayStructure 控制） -->
           <el-select
@@ -218,14 +204,8 @@
             size="small"
             class="filter-cell"
           >
-            <el-option
-              label="时薪"
-              value="60010001"
-            />
-            <el-option
-              label="月薪"
-              value="60010002"
-            />
+            <el-option label="时薪" value="60010001" />
+            <el-option label="月薪" value="60010002" />
           </el-select>
         </div>
       </div>
@@ -251,13 +231,10 @@
           >
             <div
               v-for="item in visibleItems"
-              :key="item.id"
+              :key="item.superIdAndUserId"
               class="selected-item"
             >
-              <div
-                v-if="selectType === 'person'"
-                class="avatar"
-              >
+              <div v-if="selectType === 'person'" class="avatar">
                 {{ item.name.substring(0, 1) }}
               </div>
               <span class="item-name">{{ item.name }}</span>
@@ -272,13 +249,10 @@
         <template v-else>
           <div
             v-for="item in filteredSelectedItems"
-            :key="item.id"
+            :key="item.superIdAndUserId"
             class="selected-item"
           >
-            <div
-              v-if="selectType === 'person'"
-              class="avatar"
-            >
+            <div v-if="selectType === 'person'" class="avatar">
               {{ item.name.substring(0, 1) }}
             </div>
             <span class="item-name">{{ item.name }}</span>
@@ -317,15 +291,15 @@ const MIN_LOADING_DURATION = 400;
 const TREE_SIZE_THRESHOLD = 300;
 // ===== 新增：左侧筛选项布局默认值 =====
 // 类似 element-ui 的 layout，按字符串顺序渲染对应筛选框，逗号分隔。
-// 支持的 key：name(名称/工号搜索) / personType(人员类型) / classManagerId(排班状态) / payStructure(计薪方式)
-// 默认全部显示，保持向后兼容。
+// 支持的 key：name(名称/工号搜索) / personType(人员类型) / classManagerId(排班状态) / payStructure(计薪方式) / employeeType(人员性质)
+// 默认显示前 4 项，employeeType 需在 filterLayout 中显式配置才显示，保持向后兼容。
 const DEFAULT_FILTER_LAYOUT = "name, personType, classManagerId, payStructure";
 
 export default {
   name: "PanelBody",
   components: { VueEasyTree },
   props: {
-    // 选择模式：'person' 选人员 | 'org' 选组织
+    // 选择模式：'person' 选人员 | 'org' 选组织 | 'personOrg' 选组织(左侧展示禁用人员+按人员筛选)
     selectType: { type: String, default: "person" },
     // 编辑模式：'add' 新增 / 'edit' 可修改 / 'edit-disabled' 禁用（预填项不可取消）
     editMode: {
@@ -346,7 +320,7 @@ export default {
     showPayStructure: { type: Boolean, default: true },
     // ===== 新增：左侧筛选项布局配置 =====
     // 类似 element-ui 的 layout，用逗号分隔的字符串按顺序控制左侧筛选框的显示与排列。
-    // 支持的 key：'name'(名称/工号搜索) / 'personType'(人员类型) / 'classManagerId'(排班状态) / 'payStructure'(计薪方式)
+    // 支持的 key：'name'(名称/工号搜索) / 'personType'(人员类型) / 'classManagerId'(排班状态) / 'payStructure'(计薪方式) / 'employeeType'(人员性质)
     // 示例：filterLayout="name, personType" 只显示搜索框和人员类型两项。
     // 注意：payStructure 额外受 showPayStructure 控制，为 false 时即使 layout 含 payStructure 也隐藏。
     filterLayout: { type: String, default: DEFAULT_FILTER_LAYOUT },
@@ -399,21 +373,42 @@ export default {
       totalPersonCount: 0, // 人员总数（loadData 后计算一次缓存）
       // ===== 新增：人员类型筛选相关 =====
       personTypeList: [
-        { CODEITEMID: '50010001', CODEITEMNAME: '合伙人' },
-        { CODEITEMID: '50010002', CODEITEMNAME: '员工' },
-        { CODEITEMID: '50010003', CODEITEMNAME: '实习生' },
-        { CODEITEMID: '50010004', CODEITEMNAME: '高管' },
-        { CODEITEMID: '50010005', CODEITEMNAME: '总监' },
-        { CODEITEMID: '50010006', CODEITEMNAME: '临时工' }
+        { CODEITEMID: "50010001", CODEITEMNAME: "合伙人" },
+        { CODEITEMID: "50010002", CODEITEMNAME: "员工" },
+        { CODEITEMID: "50010003", CODEITEMNAME: "实习生" },
+        { CODEITEMID: "50010004", CODEITEMNAME: "高管" },
+        { CODEITEMID: "50010005", CODEITEMNAME: "总监" },
+        { CODEITEMID: "50010006", CODEITEMNAME: "临时工" },
       ], // 人员类型选项列表（模拟数据）
-      selectedPersonType: '', // 当前选中的人员类型 ID
+      selectedPersonType: "", // 当前选中的人员类型 ID
+      // ===== 新增：人员性质（natureOfWork）筛选相关 =====
+      // 固定字典（codeSetId=3135），value 用 codeItemId，与人员节点的 natureOfWork 字段比对
+      employeeTypeList: [
+        { codeItemId: "31358300864", codeItemName: "派遣" },
+        { codeItemId: "31358300865", codeItemName: "代理" },
+        { codeItemId: "31358300866", codeItemName: "正式" },
+        { codeItemId: "31358300867", codeItemName: "实习" },
+        { codeItemId: "31358300868", codeItemName: "临时" },
+      ], // 人员性质选项列表（固定字典）
+      selectedEmployeeType: "", // 当前选中的人员性质 codeItemId
       // ===== 新增：右侧已选人员筛选相关 =====
-      rightSearchKeyword: '', // 右侧姓名/工号关键词（中英文逗号分隔，最多50）
-      rightClassManagerId: '', // 右侧排班状态筛选：'1'=已排班，'0'=未排班，''=全部
-      rightPayStructure: '' // 右侧计薪方式筛选：'60010001'=时薪，'60010002'=月薪
+      rightSearchKeyword: "", // 右侧姓名/工号关键词（中英文逗号分隔，最多50）
+      rightClassManagerId: "", // 右侧排班状态筛选：'1'=已排班，'0'=未排班，''=全部
+      rightPayStructure: "", // 右侧计薪方式筛选：'60010001'=时薪，'60010002'=月薪
     };
   },
   computed: {
+    // ===== 新增（personOrg 模式）：两个正交维度的语义属性 =====
+    // 把散落的 selectType 字符串判断归纳为两个独立维度，personOrg 分别复用 person / org 的行为，
+    // person / org 走各自原路径行为不变。
+    // isPersonFilterMode：左侧「按人员筛选」并展示人员节点 —— person 与 personOrg
+    isPersonFilterMode() {
+      return this.selectType !== "org";
+    },
+    // isOrgSelectMode：勾选目标是「组织」、右侧存组织、父子互斥 —— org 与 personOrg
+    isOrgSelectMode() {
+      return this.selectType !== "person";
+    },
     leftTitle() {
       return this.selectType === "person" ? "待选择人员列表" : "待选择组织列表";
     },
@@ -427,7 +422,13 @@ export default {
     // 支持中英文逗号分隔、去空格；仅保留合法 key，防止误传导致渲染异常。
     // 渲染顺序即数组顺序（对标 element-ui layout）。
     filterLayoutList() {
-      const VALID_KEYS = ["name", "personType", "classManagerId", "payStructure"];
+      const VALID_KEYS = [
+        "name",
+        "personType",
+        "classManagerId",
+        "payStructure",
+        "employeeType",
+      ];
       return (this.filterLayout || "")
         .split(/[,，]/)
         .map((s) => s.trim())
@@ -580,13 +581,15 @@ export default {
       this.searchText = "";
       this.filterClassManagerId = "";
       this.filterPayStructure = "";
+      this.selectedPersonType = "";
+      this.selectedEmployeeType = "";
       // 右侧已选筛选条件一并重置
       this.rightSearchKeyword = "";
       this.rightClassManagerId = "";
       this.rightPayStructure = "";
       const disabled = this.editMode === "edit-disabled";
       this.disabledIdSet = disabled
-        ? new Set(this.initialData.map((item) => item.id))
+        ? new Set(this.initialData.map((item) => this.getUniqueKey(item)))
         : new Set();
       this.loadData();
       // ===== 新增（优化项 2 - 虚拟滚动）=====
@@ -616,6 +619,8 @@ export default {
       this.searchText = "";
       this.filterClassManagerId = "";
       this.filterPayStructure = "";
+      this.selectedPersonType = "";
+      this.selectedEmployeeType = "";
       // 右侧已选筛选条件一并重置
       this.rightSearchKeyword = "";
       this.rightClassManagerId = "";
@@ -648,13 +653,20 @@ export default {
         const fetcher = this.fetchApi || getDefaultTreeList;
         let data = await fetcher({});
         // ===== 新增：为人员数据添加 perType 属性（模拟数据） =====
-        if (this.selectType === "person") {
+        // personOrg 也需要人员类型用于左侧筛选，故用 isPersonFilterMode 判断
+        if (this.isPersonFilterMode) {
           this.assignPersonTypes(data);
+          this.assignEmployeeTypes(data);
         }
         if (this.selectType === "org") {
           // 就地剔除人员节点，使 treeData 与渲染节点引用一致
           data = this.stripPersons(data);
         }
+        // ===== 新增（唯一键归一化）=====
+        // 后端数据 copId 会重复、id 可能缺失，组件内部统一以 superIdAndUserId 作为唯一标识。
+        // 在 Object.freeze 之前遍历补全：缺失 superIdAndUserId 的节点用 id 兜底，
+        // 保证全树节点必有唯一键（node-key / Set 去重 / _nodeMap 查找都依赖它）。
+        this.normalizeUniqueKey(data);
         // ===== 性能优化（方案 A1 - 冻结时机修正，治本「打开就卡」）=====
         // Vue 2 的 observe() 在赋值瞬间检查 Object.isExtensible：冻结数组不可扩展，
         // observe 直接 return，绝不会创建 Observer 去深度遍历整棵树（万级节点 × 每属性 defineReactive）。
@@ -669,12 +681,17 @@ export default {
         // ===== 新增（性能优化 方案 1）=====
         // 把全部人员节点缓存到非响应式属性 _allPersons，避免后续每次全选 / 计数都重新递归 treeData。
         // 用 _ 前缀的普通属性挂在实例上，不进 Vue 响应式追踪，节省大数组的 defineProperty 开销。
-        // person 模式才需要；org 模式 treeData 已被 stripPersons 去掉人员节点，缓存空数组即可。
-        this._allPersons =
-          this.selectType === "person"
-            ? this.flattenPersons(this.treeData)
-            : [];
+        // person / personOrg 模式才需要（都要按人员筛选 / 计数）；org 模式 treeData 已 stripPersons，缓存空数组即可。
+        this._allPersons = this.isPersonFilterMode
+          ? this.flattenPersons(this.treeData)
+          : [];
         this.totalPersonCount = this._allPersons.length;
+        // ===== 新增（personOrg 模式）：把所有人员节点标记为禁用 =====
+        // personOrg 左侧同时展示人员和组织，但人员仅作筛选定位用途、不可勾选，故统一置 disabled。
+        // 复用 _allPersons 遍历（避免再走一次整树）；与 edit-disabled 的 disabledIdSet 互不影响。
+        if (this.selectType === "personOrg") {
+          this.markPersonsDisabled();
+        }
         // ===== 新增（优化项 3 - Map 加速查找）=====
         // 构建节点 ID → 节点引用的 Map，把 findNodeById 从 O(n) 递归降为 O(1) 查找。
         // 用 _ 前缀挂在实例上，跳过 Vue 响应式追踪（持有节点引用，不重新创建对象）。
@@ -721,8 +738,12 @@ export default {
 
       // Fisher-Yates 洗牌算法随机选择
       for (let i = 0; i < targetCount; i++) {
-        const randomIndex = Math.floor(Math.random() * (allIndexes.length - i)) + i;
-        [allIndexes[i], allIndexes[randomIndex]] = [allIndexes[randomIndex], allIndexes[i]];
+        const randomIndex =
+          Math.floor(Math.random() * (allIndexes.length - i)) + i;
+        [allIndexes[i], allIndexes[randomIndex]] = [
+          allIndexes[randomIndex],
+          allIndexes[i],
+        ];
         selectedPersons.push(allPersons[allIndexes[i]]);
       }
 
@@ -736,6 +757,60 @@ export default {
       console.log(
         `[SelectTreePanel] 已为 ${selectedPersons.length}/${allPersons.length} 名人员分配 perType（模拟数据）`
       );
+    },
+
+    /**
+     * ===== 新增：为人员节点分配 natureOfWork 属性（模拟数据） =====
+     * 后续接口返回真实 natureOfWork 后可移除此方法。
+     * 按索引轮询分配人员性质，每 4 人保留 1 人无性质，便于演示「无性质则隐藏」规则。
+     * 注意：仅当节点没有 natureOfWork 时才分配，避免覆盖接口已有的真实值。
+     *
+     * @param {Array} nodes 树数据
+     */
+    assignEmployeeTypes(nodes) {
+      if (!nodes || !nodes.length) return;
+      const ids = this.employeeTypeList.map((t) => t.codeItemId);
+      const stack = nodes.slice();
+      let i = 0;
+      while (stack.length) {
+        const node = stack.pop();
+        if (node.type === "person" && !node.natureOfWork) {
+          // 每 4 人跳过 1 人，模拟部分人员无人员性质（该部分选性质时会被隐藏）
+          if (i % 4 !== 3) node.natureOfWork = ids[i % ids.length];
+          i++;
+        }
+        if (node.children && node.children.length) {
+          for (const child of node.children) stack.push(child);
+        }
+      }
+    },
+
+    /**
+     * ===== 新增（唯一键归一化）=====
+     * 遍历整棵树，为缺失 superIdAndUserId 的节点补上 id 作为兜底唯一键。
+     * 组件内所有唯一性判断（node-key / Set 去重 / _nodeMap 查找 / disabledIdSet）
+     * 统一走 superIdAndUserId，彻底规避后端 copId 重复、id 缺失导致选不中的问题。
+     * 必须在 loadData 中、Object.freeze 之前调用一次。
+     *
+     * 已知限制：兜底键取 id，仅当「节点有 id、只是缺 superIdAndUserId」时才唯一。
+     * 若 id 也缺失（undefined），所有这类节点兜底键相同，仍无法区分（数据层缺陷，组件无法解决）。
+     * 前提依赖：后端保证 superIdAndUserId 必返回。
+     */
+    normalizeUniqueKey(nodes) {
+      if (!nodes) return;
+      for (const node of nodes) {
+        if (!node.superIdAndUserId) node.superIdAndUserId = node.id;
+        if (node.children) this.normalizeUniqueKey(node.children);
+      }
+    },
+
+    /**
+     * 获取节点/已选项的唯一键：优先 superIdAndUserId，缺失时用 id 兜底。
+     * 树内节点经 normalizeUniqueKey 归一化后必有 superIdAndUserId，
+     * 此处兜底仅服务于旧数据格式的 initialData（编辑模式预填/锁定）。
+     */
+    getUniqueKey(item) {
+      return item.superIdAndUserId || item.id;
     },
 
     /**
@@ -770,7 +845,8 @@ export default {
      */
     getDefaultExpandedKeys(data) {
       // 只返回根节点 ID，子组织默认收起
-      if (data && data[0]) return [data[0].id];
+      // 注意：node-key 已改为 superIdAndUserId，expandedKeys 必须配套使用唯一键，否则默认展开失效
+      if (data && data[0]) return [this.getUniqueKey(data[0])];
       return [];
     },
 
@@ -792,7 +868,20 @@ export default {
         // 改为逐个 setChecked(id, true)：store.setChecked 先 getNode(id)（nodesMap O(1) 命中），
         // 再对该节点单点勾选。预填条数通常很少（O(预填数) ≪ 整树），与 reset/doClear/doSelectAll
         // 已有的 setChecked/setCheckedAll 优化思路一致，彻底避开 setCheckedKeys 的全树重建。
-        storeData.forEach((item) => this.$refs.tree.setChecked(item.id, true));
+        storeData.forEach((item) =>
+          this.$refs.tree.setChecked(this.getUniqueKey(item), true)
+        );
+        // ===== 新增（personOrg 模式）：预填组织后禁用其下级，与手动勾选行为一致 =====
+        // 仅对 personOrg 生效，不改动 org 现状（避免影响已上线行为）。
+        if (this.selectType === "personOrg") {
+          storeData.forEach((item) => {
+            const node = this.findNodeById(
+              this.treeData,
+              this.getUniqueKey(item)
+            );
+            if (node) this.disableDescendants(node);
+          });
+        }
         if (disabled) {
           this.markDisabledNodes(this.treeData, this.disabledIdSet);
         }
@@ -806,8 +895,26 @@ export default {
      */
     markDisabledNodes(nodes, idSet) {
       nodes.forEach((node) => {
-        if (idSet.has(node.id)) this.$set(node, "disabled", true);
+        if (idSet.has(this.getUniqueKey(node))) {
+          this.$set(node, "disabled", true);
+        }
         if (node.children) this.markDisabledNodes(node.children, idSet);
+      });
+    },
+
+    /**
+     * ===== 新增（personOrg 模式）=====
+     * 把所有人员节点标记为禁用（灰显、不可勾选）。personOrg 左侧展示人员仅用于筛选定位，
+     * 组织才是勾选目标。复用 loadData 已构建的 _allPersons 遍历，避免再走一次整树。
+     * 用 $set 兜底节点无 disabled 字段的情况；treeData 外层数组虽被 Object.freeze，
+     * 但节点对象本身未冻结，disabled 可就地写入，vue-easy-tree 懒读该字段渲染禁用态。
+     */
+    markPersonsDisabled() {
+      const persons = Array.isArray(this._allPersons)
+        ? this._allPersons
+        : this.flattenPersons(this.treeData);
+      persons.forEach((person) => {
+        if (!person.disabled) this.$set(person, "disabled", true);
       });
     },
 
@@ -839,8 +946,9 @@ export default {
       // loading 期间忽略重复点击（与 handleSelectAll/handleClear 保持一致）
       if (this.loading) return;
 
-      if (this.selectType === "org") {
-        // 选组织模式：保持原逻辑，loading 包裹
+      if (this.isOrgSelectMode) {
+        // 选组织模式 / personOrg 模式：勾选目标都是组织，走 org 勾选逻辑，loading 包裹。
+        // personOrg 下人员节点已禁用（点不到），此处仅会收到组织节点的勾选回调。
         this.runWithLoading(() => {
           this.handleOrgCheck(node, checkedInfo);
           this.emitChange();
@@ -851,11 +959,13 @@ export default {
       // ===== 选人员模式 =====
       if (node.type === "person") {
         // 点单个人员叶子：增量更新，O(1)，无整树遍历、无 loading
-        const isChecked = checkedInfo.checkedKeys.includes(node.id);
+        const isChecked = checkedInfo.checkedKeys.includes(
+          this.getUniqueKey(node)
+        );
         if (isChecked) {
           this.addPersonToSelected(node);
         } else {
-          this.removePersonFromSelected(node.id);
+          this.removePersonFromSelected(this.getUniqueKey(node));
         }
         this.emitChange();
       } else {
@@ -885,7 +995,13 @@ export default {
      * @param {Object} node 被勾选的人员节点
      */
     addPersonToSelected(node) {
-      if (this.selectedItems.some((item) => item.id === node.id)) return;
+      // 去重按唯一键 superIdAndUserId 判断，id/copId 重复的人员也能同时选中
+      if (
+        this.selectedItems.some(
+          (item) => this.getUniqueKey(item) === this.getUniqueKey(node)
+        )
+      )
+        return;
       const newItem = {
         id: node.id,
         copId: node.copId,
@@ -903,15 +1019,19 @@ export default {
 
     /**
      * ===== 新增（方案 A）：点击单个人员叶子 - 增量移出已选 =====
-     * 按 id 过滤移除。edit-disabled 模式下的锁定项（disabled=true）不允许被取消，
+     * 按唯一键（superIdAndUserId）过滤移除。edit-disabled 模式下的锁定项（disabled=true）不允许被取消，
      * 故跳过对 disabled 项的删除（双保险：disabled 节点在树上本就不可点）。
      *
-     * @param {string} id 取消勾选的人员节点 id
+     * @param {string} uniqueKey 取消勾选的人员节点唯一键
      */
-    removePersonFromSelected(id) {
-      const target = this.selectedItems.find((item) => item.id === id);
+    removePersonFromSelected(uniqueKey) {
+      const target = this.selectedItems.find(
+        (item) => this.getUniqueKey(item) === uniqueKey
+      );
       if (target && target.disabled) return;
-      this.selectedItems = this.selectedItems.filter((item) => item.id !== id);
+      this.selectedItems = this.selectedItems.filter(
+        (item) => this.getUniqueKey(item) !== uniqueKey
+      );
     },
 
     /**
@@ -924,12 +1044,15 @@ export default {
      *   操作 disabled 必须用 treeData 中的原始对象，才能让响应式生效
      */
     handleOrgCheck(node, checkedInfo) {
-      const isChecked = checkedInfo.checkedKeys.includes(node.id);
-      const originalNode = this.findNodeById(this.treeData, node.id) || node;
+      const isChecked = checkedInfo.checkedKeys.includes(
+        this.getUniqueKey(node)
+      );
+      const originalNode =
+        this.findNodeById(this.treeData, this.getUniqueKey(node)) || node;
       if (!isChecked) {
         // 取消勾选：从已选移除，恢复下级可选
         this.selectedItems = this.selectedItems.filter(
-          (item) => item.id !== node.id
+          (item) => this.getUniqueKey(item) !== this.getUniqueKey(node)
         );
         this.enableDescendants(originalNode);
         return;
@@ -941,9 +1064,11 @@ export default {
       const descendantIdSet =
         this.collectAndDisableDescendantOrgs(originalNode);
       this.selectedItems = this.selectedItems.filter(
-        (item) => !descendantIdSet.has(item.id)
+        (item) => !descendantIdSet.has(this.getUniqueKey(item))
       );
-      descendantIdSet.forEach((id) => this.$refs.tree.setChecked(id, false));
+      descendantIdSet.forEach((uniqueKey) =>
+        this.$refs.tree.setChecked(uniqueKey, false)
+      );
       // 取出 node 中除 children 之外的字段，加入已选
       const { children, ...orgData } = node;
       this.selectedItems.push({ ...orgData, disabled: false });
@@ -975,17 +1100,15 @@ export default {
      *     setChecked(id,false)（O(剔除数)，远小于全树），不调 setCheckedKeys 全量回设。
      */
     handlePersonCheck(node, checkedInfo, syncTreeNow = false) {
-      // ===== 临时埋点（性能实测，验证后删除）=====
-      const __t0 = performance.now();
       const checkedNodes = this.$refs.tree.getCheckedNodes();
-      // 埋点①：getCheckedNodes 整树遍历耗时（疑似点组织残留瓶颈 A）
-      const __tGetChecked = performance.now() - __t0;
       const personNodes = checkedNodes.filter((n) => n.type === "person");
       const disabledItems = this.selectedItems.filter((item) => item.disabled);
-      const disabledIds = new Set(disabledItems.map((item) => item.id));
-      // 本次勾选前已在右侧的人员 id —— 保留，不受当前筛选影响（避免误删之前已选）
+      const disabledIds = new Set(
+        disabledItems.map((item) => this.getUniqueKey(item))
+      );
+      // 本次勾选前已在右侧的人员唯一键 —— 保留，不受当前筛选影响（避免误删之前已选）
       const prevSelectedIds = new Set(
-        this.selectedItems.map((item) => item.id)
+        this.selectedItems.map((item) => this.getUniqueKey(item))
       );
       // 是否处于「有筛选」状态：有筛选才需要剔除被筛掉的级联人员；无筛选则 getCheckedNodes 即最终结果。
       // ===== 优化项 B（小改 - 消除重复计算）=====
@@ -1001,17 +1124,21 @@ export default {
       );
       // 仅在有筛选时才构建匹配集合（无筛选时全部命中，无需计算，省一次整表过滤）
       const matchedIdSet = hasFilter
-        ? new Set(this.getFilteredVisiblePersons().map((p) => p.id))
+        ? new Set(
+            this.getFilteredVisiblePersons().map((p) => this.getUniqueKey(p))
+          )
         : null;
 
-      // 收集被筛选排除、需要从树勾选态移除的节点 id（仅有筛选时可能非空）
+      // 收集被筛选排除、需要从树勾选态移除的节点唯一键（仅有筛选时可能非空）
       const excludedIds = [];
       const newItems = [];
       personNodes.forEach((n) => {
-        if (disabledIds.has(n.id)) return;
+        if (disabledIds.has(this.getUniqueKey(n))) return;
         // 无筛选：全部保留；有筛选：之前已选的保留，新级联进来的必须命中筛选条件
         const keep =
-          !hasFilter || prevSelectedIds.has(n.id) || matchedIdSet.has(n.id);
+          !hasFilter ||
+          prevSelectedIds.has(this.getUniqueKey(n)) ||
+          matchedIdSet.has(this.getUniqueKey(n));
         if (keep) {
           newItems.push({
             id: n.id,
@@ -1026,7 +1153,7 @@ export default {
             disabled: false,
           });
         } else {
-          excludedIds.push(n.id);
+          excludedIds.push(this.getUniqueKey(n));
         }
       });
       this.selectedItems = [...disabledItems, ...newItems];
@@ -1034,22 +1161,9 @@ export default {
       // ===== 关键提速：不再 setCheckedKeys 全量回设 =====
       // 无筛选：树勾选态已正确，零回设（秒级）。
       // 有筛选：只把被剔除的少量节点取消勾选（组织随之自动变半选），O(剔除数)。
-      const __tBeforeExclude = performance.now();
       if (excludedIds.length) {
         excludedIds.forEach((id) => this.$refs.tree.setChecked(id, false));
       }
-      // ===== 临时埋点（性能实测，验证后删除）=====
-      const __now = performance.now();
-      // eslint-disable-next-line no-console
-      console.log(
-        `[SelectTreePanel] 点组织 总耗时:${(__now - __t0).toFixed(1)}ms | ` +
-          `getCheckedNodes(整树):${__tGetChecked.toFixed(1)}ms | ` +
-          `过滤重建:${(__tBeforeExclude - __t0 - __tGetChecked).toFixed(1)}ms | ` +
-          `剔除${excludedIds.length}人(setChecked):${(
-            __now - __tBeforeExclude
-          ).toFixed(1)}ms | ` +
-          `命中${personNodes.length}人,${hasFilter ? "有筛选" : "无筛选"}`
-      );
     },
 
     /**
@@ -1108,10 +1222,11 @@ export default {
      *   - false（快速路径）：延后到 $nextTick 静默执行，让右侧列表先渲染，小数据量下无感
      */
     doSelectAll(visiblePersons, syncTreeNow = false) {
-      // ===== 临时埋点（性能实测，验证后删除）=====
-      const __t0 = performance.now();
       // 缓存 Set 到局部变量，避免循环中重复构造
-      const existingIdSet = new Set(this.selectedItems.map((item) => item.id));
+      // 去重按唯一键 superIdAndUserId，id/copId 重复的人员也能被全选选中
+      const existingIdSet = new Set(
+        this.selectedItems.map((item) => this.getUniqueKey(item))
+      );
       // ===== 修改（性能优化 方案 2）=====
       // 原实现：visiblePersons.forEach → 多次 push 进 this.selectedItems
       //         每次 push 都触发 Vue 的响应式通知 + 右侧列表 watcher 重跑，
@@ -1120,7 +1235,7 @@ export default {
       //       Vue 只 diff 一次、右侧列表只渲染一次。
       const additions = [];
       visiblePersons.forEach((person) => {
-        if (!existingIdSet.has(person.id)) {
+        if (!existingIdSet.has(this.getUniqueKey(person))) {
           additions.push({
             id: person.id,
             copId: person.copId,
@@ -1133,7 +1248,7 @@ export default {
             payStructure: person.payStructure,
             disabled: false,
           });
-          existingIdSet.add(person.id);
+          existingIdSet.add(this.getUniqueKey(person));
         }
       });
       this.selectedItems = [...this.selectedItems, ...additions];
@@ -1154,33 +1269,16 @@ export default {
         this.selectedPersonType
       );
       const applyChecked = () => {
-        // ===== 临时埋点（性能实测，验证后删除）=====
-        const __tTree = performance.now();
         if (hasFilter) {
           // 有筛选：仅勾本次新增的命中人员（数量小）
           additions.forEach((item) =>
-            this.$refs.tree.setChecked(item.id, true)
+            this.$refs.tree.setChecked(this.getUniqueKey(item), true)
           );
         } else {
           // 无筛选：一次性全勾，O(N) 无回溯
           this.$refs.tree.setCheckedAll(true);
         }
-        // eslint-disable-next-line no-console
-        console.log(
-          `[SelectTreePanel] 全选 树勾选耗时(${
-            hasFilter ? "有筛选-逐个setChecked" : "无筛选-setCheckedAll"
-          }, 新增${additions.length}人): ${(
-            performance.now() - __tTree
-          ).toFixed(1)}ms`
-        );
       };
-      // ===== 临时埋点：selectedItems 重建段耗时 =====
-      // eslint-disable-next-line no-console
-      console.log(
-        `[SelectTreePanel] 全选 selectedItems重建段耗时(可见${visiblePersons.length}人): ${(
-          performance.now() - __t0
-        ).toFixed(1)}ms`
-      );
       if (syncTreeNow) {
         applyChecked();
       } else {
@@ -1209,6 +1307,7 @@ export default {
         classManagerId: this.filterClassManagerId,
         payStructure: this.filterPayStructure,
         personType: this.selectedPersonType, // 新增：人员类型筛选
+        employeeType: this.selectedEmployeeType, // 新增：人员性质筛选
       });
       // ===== 新增（需求 2）=====
       // 筛选后重算各组织的禁用状态：子树内无符合条件人员的组织禁用、不可勾选。
@@ -1233,7 +1332,8 @@ export default {
     /**
      * 树节点过滤函数（vue-easy-tree filter-node-method）
      * 选组织模式：仅按名称过滤
-     * 选人员模式：组织节点保留，人员节点按 关键词/排班/计薪/人员类型 综合匹配
+     * 选人员 / personOrg 模式：人员节点按 关键词/排班/计薪/人员类型 综合匹配；
+     *   组织节点的处理按模式区分（见下方）。
      *
      * classManagerId 业务约定：有值=已排班（不论值是什么），null/空=未排班
      * 这里 filterClassManagerId='1' 时检查 !!data.classManagerId，'0' 时检查 !data.classManagerId
@@ -1243,10 +1343,21 @@ export default {
         if (!value) return true;
         return this.isOrgNode(data) && data.name.indexOf(value) !== -1;
       }
-      const { text, classManagerId, payStructure, personType } = value || {};
-      if (!text && !classManagerId && !payStructure && !personType) return true;
-      // 组织节点（org/cus）始终保留（作为人员节点的容器）
-      if (this.isOrgNode(data)) return true;
+      const { text, classManagerId, payStructure, personType, employeeType } =
+        value || {};
+      if (
+        !text &&
+        !classManagerId &&
+        !payStructure &&
+        !personType &&
+        !employeeType
+      )
+        return true;
+      // 组织节点（org/cus）：
+      // - person 模式：始终保留作为人员容器（配合 updateOrgDisabledByFilter 把无匹配人员的组织置灰）
+      // - personOrg 模式：组织自身不匹配，返回 false，交给树 filter 的父级联动——
+      //   其下有匹配人员则该组织自动保留、否则隐藏，从而「隐藏无匹配人员的部门」
+      if (this.isOrgNode(data)) return this.selectType === "person";
       const keywords = this.parseKeywords(text);
       const matchText =
         keywords.length === 0 ||
@@ -1260,9 +1371,17 @@ export default {
       const matchPayStructure =
         !payStructure || data.payStructure === payStructure;
       // 新增：人员类型筛选逻辑
-      const matchPersonType =
-        !personType || data.perType === personType;
-      return matchText && matchClassManagerId && matchPayStructure && matchPersonType;
+      const matchPersonType = !personType || data.perType === personType;
+      // 新增：人员性质筛选逻辑（natureOfWork 缺失的人员，选中任一性质时都不匹配 → 隐藏）
+      const matchEmployeeType =
+        !employeeType || data.natureOfWork === employeeType;
+      return (
+        matchText &&
+        matchClassManagerId &&
+        matchPayStructure &&
+        matchPersonType &&
+        matchEmployeeType
+      );
     },
 
     /**
@@ -1270,14 +1389,20 @@ export default {
      * 选组织模式下：恢复其下级可选，再保证其他已选组织的下级仍禁用（避免误开放）
      */
     handleRemove(item) {
-      this.selectedItems = this.selectedItems.filter((i) => i.id !== item.id);
-      this.$refs.tree.setChecked(item.id, false);
-      if (this.selectType === "org") {
-        const treeNode = this.findNodeById(this.treeData, item.id);
+      const uniqueKey = this.getUniqueKey(item);
+      this.selectedItems = this.selectedItems.filter(
+        (i) => this.getUniqueKey(i) !== uniqueKey
+      );
+      this.$refs.tree.setChecked(uniqueKey, false);
+      if (this.isOrgSelectMode) {
+        const treeNode = this.findNodeById(this.treeData, uniqueKey);
         if (treeNode) this.enableDescendants(treeNode);
         // 重新对其他已选组织的下级禁用，避免互相覆盖
         this.selectedItems.forEach((selected) => {
-          const selNode = this.findNodeById(this.treeData, selected.id);
+          const selNode = this.findNodeById(
+            this.treeData,
+            this.getUniqueKey(selected)
+          );
           if (selNode) this.disableDescendants(selNode);
         });
       }
@@ -1301,23 +1426,28 @@ export default {
       // ===== 右侧存在任一筛选条件时，只清空筛选结果 =====
       if (this.hasRightFilter) {
         // 有筛选：只清空筛选后（filteredSelectedItems）的数据
-        const idsToRemove = this.filteredSelectedItems.map((item) => item.id);
+        const idsToRemove = this.filteredSelectedItems.map((item) =>
+          this.getUniqueKey(item)
+        );
         this.selectedItems = this.selectedItems.filter(
-          (item) => !idsToRemove.includes(item.id)
+          (item) => !idsToRemove.includes(this.getUniqueKey(item))
         );
         // 取消树的勾选状态
-        idsToRemove.forEach((id) => {
-          this.$refs.tree.setChecked(id, false);
+        idsToRemove.forEach((uniqueKey) => {
+          this.$refs.tree.setChecked(uniqueKey, false);
         });
         // 选组织模式：恢复被移除组织的下级可选
         if (this.selectType === "org") {
-          idsToRemove.forEach((id) => {
-            const treeNode = this.findNodeById(this.treeData, id);
+          idsToRemove.forEach((uniqueKey) => {
+            const treeNode = this.findNodeById(this.treeData, uniqueKey);
             if (treeNode) this.enableDescendants(treeNode);
           });
           // 重新对其他已选组织的下级禁用
           this.selectedItems.forEach((selected) => {
-            const selNode = this.findNodeById(this.treeData, selected.id);
+            const selNode = this.findNodeById(
+              this.treeData,
+              this.getUniqueKey(selected)
+            );
             if (selNode) this.disableDescendants(selNode);
           });
         }
@@ -1359,23 +1489,14 @@ export default {
       this.selectedItems = disabledItems;
       // 真正重置树勾选 + org 恢复可选的逻辑，按 syncTreeNow 决定同步 / 延后
       const resetTree = () => {
-        // ===== 临时埋点（性能实测，验证后删除）=====
-        const __tTree = performance.now();
         // 方案甲：一次性全清（O(N)，无回溯），彻底消除逐个 setChecked 的 O(M²)
         this.$refs.tree.setCheckedAll(false);
         // setCheckedAll 不区分 disabled，会把锁定项也清掉，故把锁定项补勾回来（数量极少）
         disabledItems.forEach((item) =>
-          this.$refs.tree.setChecked(item.id, true)
+          this.$refs.tree.setChecked(this.getUniqueKey(item), true)
         );
-        if (this.selectType === "org") this.enableAllNodes(this.treeData);
-        // eslint-disable-next-line no-console
-        console.log(
-          `[SelectTreePanel] 清空 树重置耗时(setCheckedAll, 保留锁定${
-            disabledItems.length
-          }人, ${this.selectType}): ${(performance.now() - __tTree).toFixed(
-            1
-          )}ms`
-        );
+        // org / personOrg：恢复组织可选（personOrg 下 enableAllNodes 会跳过人员，人员保持禁用）
+        if (this.isOrgSelectMode) this.enableAllNodes(this.treeData);
       };
       if (syncTreeNow) {
         resetTree();
@@ -1448,10 +1569,10 @@ export default {
       });
     },
 
-    /** 同步已选项 ID 到树勾选状态 */
+    /** 同步已选项 ID 到树勾选状态（参数为 node-key 体系的唯一键） */
     syncTreeCheckedKeys() {
-      const ids = this.selectedItems.map((item) => item.id);
-      this.$refs.tree.setCheckedKeys(ids);
+      const keys = this.selectedItems.map((item) => this.getUniqueKey(item));
+      this.$refs.tree.setCheckedKeys(keys);
     },
 
     /**
@@ -1490,9 +1611,9 @@ export default {
      */
     updateOrgDisabledByFilter() {
       if (this.selectType !== "person") return;
-      // 当前筛选条件下匹配的人员 ID 集合（无筛选时为全部人员）
+      // 当前筛选条件下匹配的人员唯一键集合（无筛选时为全部人员）
       const matched = this.getFilteredVisiblePersons();
-      const matchedIdSet = new Set(matched.map((p) => p.id));
+      const matchedIdSet = new Set(matched.map((p) => this.getUniqueKey(p)));
       // 自底向上遍历，逐个 org 设置禁用状态
       this.treeData.forEach((node) =>
         this.computeOrgMatchAndDisable(node, matchedIdSet)
@@ -1510,7 +1631,7 @@ export default {
     computeOrgMatchAndDisable(node, matchedIdSet) {
       // person 节点：是否命中当前筛选，作为父 org 是否有匹配人员的依据（不改 person 自身 disabled）
       if (node.type === "person") {
-        return matchedIdSet.has(node.id);
+        return matchedIdSet.has(this.getUniqueKey(node));
       }
       // org 节点：必须递归所有子节点（不短路），确保每个子 org 的 disabled 都被设置
       let hasMatch = false;
@@ -1523,7 +1644,10 @@ export default {
       // 子树内无匹配人员 → 禁用；有则可选
       const shouldDisable = !hasMatch;
       // 业务锁定项保持锁定，不被覆盖；其余节点差异判断后再 $set，避免无谓响应式触发
-      if (!this.disabledIdSet.has(node.id) && node.disabled !== shouldDisable) {
+      if (
+        !this.disabledIdSet.has(this.getUniqueKey(node)) &&
+        node.disabled !== shouldDisable
+      ) {
         this.$set(node, "disabled", shouldDisable);
       }
       return hasMatch;
@@ -1556,7 +1680,17 @@ export default {
         // 新增：人员类型筛选逻辑
         const matchPersonType =
           !this.selectedPersonType || p.perType === this.selectedPersonType;
-        return matchText && matchClassManagerId && matchPayStructure && matchPersonType;
+        // 新增：人员性质筛选逻辑（natureOfWork 缺失时，选中任一性质都不匹配）
+        const matchEmployeeType =
+          !this.selectedEmployeeType ||
+          p.natureOfWork === this.selectedEmployeeType;
+        return (
+          matchText &&
+          matchClassManagerId &&
+          matchPayStructure &&
+          matchPersonType &&
+          matchEmployeeType
+        );
       });
     },
 
@@ -1622,7 +1756,7 @@ export default {
         if (!n.children) return;
         for (const child of n.children) {
           if (this.isOrgNode(child)) {
-            ids.add(child.id);
+            ids.add(this.getUniqueKey(child));
             this.$set(child, "disabled", true);
             walk(child);
           }
@@ -1658,7 +1792,12 @@ export default {
     enableAllNodes(nodes) {
       if (!nodes) return;
       nodes.forEach((node) => {
-        if (node.disabled && !this.disabledIdSet.has(node.id)) {
+        // personOrg 模式人员节点须始终禁用，不在此恢复；org 模式无人员节点，此守卫无副作用
+        if (
+          node.type !== "person" &&
+          node.disabled &&
+          !this.disabledIdSet.has(this.getUniqueKey(node))
+        ) {
           this.$set(node, "disabled", false);
         }
         if (node.children) this.enableAllNodes(node.children);
@@ -1676,41 +1815,41 @@ export default {
     buildNodeMap(nodes) {
       if (!nodes) return;
       for (const node of nodes) {
-        this._nodeMap.set(node.id, node);
+        this._nodeMap.set(this.getUniqueKey(node), node);
         if (node.children) this.buildNodeMap(node.children);
       }
     },
 
     /**
-     * 根据 ID 在树中查找原始节点（含 children 引用）
+     * 根据唯一键（superIdAndUserId）在树中查找原始节点（含 children 引用）
      *
      * ===== 优化项 3：O(n) 递归 → O(1) Map 查找 =====
      * loadData 时已构建 _nodeMap，绝大多数场景直接 Map.get 命中。
      * 仅在 _nodeMap 未就绪（极端边界）时回退到原递归实现，保证行为完全兼容。
      *
      * @param {Array} nodes 树根数据（兜底递归用）
-     * @param {string} id 目标节点 ID
+     * @param {string} uniqueKey 目标节点唯一键
      * @returns {Object|null} 找到的节点引用，未找到返回 null
      */
-    findNodeById(nodes, id) {
+    findNodeById(nodes, uniqueKey) {
       // 优先走 Map 查找（O(1) 命中）
-      if (this._nodeMap && this._nodeMap.has(id)) {
-        return this._nodeMap.get(id);
+      if (this._nodeMap && this._nodeMap.has(uniqueKey)) {
+        return this._nodeMap.get(uniqueKey);
       }
       // 兜底：原 O(n) 递归遍历（_nodeMap 未就绪或被外部清掉时）
-      return this._findNodeByIdRecursive(nodes, id);
+      return this._findNodeByIdRecursive(nodes, uniqueKey);
     },
 
     /**
      * ===== 新增（优化项 3 - 兜底）：原递归实现作为 Map 未就绪时的 fallback =====
      * 内部递归调用自己（而非 findNodeById），避免每层都重复一次 Map 查找。
      */
-    _findNodeByIdRecursive(nodes, id) {
+    _findNodeByIdRecursive(nodes, uniqueKey) {
       if (!nodes) return null;
       for (const node of nodes) {
-        if (node.id === id) return node;
+        if (this.getUniqueKey(node) === uniqueKey) return node;
         if (node.children) {
-          const found = this._findNodeByIdRecursive(node.children, id);
+          const found = this._findNodeByIdRecursive(node.children, uniqueKey);
           if (found) return found;
         }
       }

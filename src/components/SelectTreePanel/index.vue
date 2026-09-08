@@ -83,7 +83,7 @@ export default {
   name: 'SelectTreePanel',
   components: { PanelBody },
   props: {
-    // 选择模式：'person' 选人员 | 'org' 选组织
+    // 选择模式：'person' 选人员 | 'org' 选组织 | 'personOrg' 选组织(左侧展示禁用人员+按人员筛选)
     selectType: { type: String, default: 'person' },
     // 是否使用弹窗模式。false 为嵌入式（PanelBody mounted 后自动加载数据）
     useDialog: { type: Boolean, default: true },
@@ -118,7 +118,7 @@ export default {
     showPayStructure: { type: Boolean, default: true },
     // 左侧筛选项布局配置（透传给 PanelBody）。
     // 类似 element-ui 的 layout，用逗号分隔字符串按顺序控制左侧筛选框显示与排列。
-    // 支持的 key：'name' / 'personType' / 'classManagerId' / 'payStructure'。
+    // 支持的 key：'name' / 'personType' / 'classManagerId' / 'payStructure' / 'employeeType'。
     filterLayout: { type: String, default: 'name, personType, classManagerId, payStructure' },
     // 是否显示右侧「已选人员」筛选框（透传给 PanelBody）。默认 false 不展示。
     rightFilter: { type: Boolean, default: false },
@@ -134,12 +134,14 @@ export default {
   computed: {
     dialogTitle() {
       if (this.title) return this.title
+      // person → 选择人员；org / personOrg → 选择组织
       return this.selectType === 'person' ? '选择人员' : '选择组织'
     },
     validateErrorText() {
       // 优先使用外部传入的自定义文案，为空时按 selectType 自动生成
       if (this.errorText) return this.errorText
-      return this.selectType === 'org'
+      // org / personOrg 选的都是机构，走机构文案；person 走人员文案
+      return this.selectType !== 'person'
         ? '所选机构存在已设置排班人员, 点击'
         : '所选人员范围存在已设置排班人员, 点击'
     }

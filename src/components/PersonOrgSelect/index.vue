@@ -9,8 +9,9 @@
     5. 编辑模式：传入合并数组，按 type 拆分为人员/部门两组分别复现
 
     实现要点：
-    - SelectTreePanel 用 :key="selectType" 重建：切换类型时整体重挂载，
-      触发其 mounted → initPanel（嵌入式），完成数据重载 + 预填。
+    - SelectTreePanel 用 :key="selectType + '-' + openKey" 重建：
+      · 切换类型时 selectType 变化 → 重建，完成模式切换 + 预填；
+      · 每次打开弹窗时 openKey 自增 → 重建，强制重新 mounted → 重新调用 fetch-api。
     - 切换类型 / 确定前，先从面板 getSelected() 取回当前模式选择，写回对应缓存。
   -->
   <el-dialog
@@ -34,11 +35,11 @@
         </el-radio-group>
       </el-form-item>
 
-      <!-- 内嵌选择面板：按类型切换模式，key 变化时整体重建 -->
+      <!-- 内嵌选择面板：selectType 切换或 openKey 自增时整体重建 -->
       <el-form-item label-width="0">
         <SelectTreePanel
           ref="panel"
-          :key="selectType"
+          :key="selectType + '-' + openKey"
           :use-dialog="false"
           :select-type="selectType"
           edit-mode="edit"
@@ -85,6 +86,8 @@ export default {
     return {
       // 当前选择类型：'personOrg' 选部门(展示禁用人员+按人员筛选) | 'person' 选人员，默认选部门
       selectType: 'personOrg',
+      // 递增 key：每次打开弹窗自增，拼进面板 key 强制重建以重新调用 fetch-api
+      openKey: 0,
       // 已选部门缓存（type 为 'org'）
       orgSelected: [],
       // 已选人员缓存
@@ -106,8 +109,11 @@ export default {
   },
   watch: {
     visible(val) {
-      // 打开弹窗时按 initialData 初始化两组缓存
-      if (val) this.initFromData()
+      // 打开弹窗时按 initialData 初始化两组缓存，并自增 openKey 强制面板重建（重新拉取数据）
+      if (val) {
+        this.initFromData()
+        this.openKey++
+      }
     }
   },
   methods: {

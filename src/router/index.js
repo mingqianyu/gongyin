@@ -94,6 +94,15 @@ export const constantRoutes = [
     },
   },
   {
+    // PersonOrgSelect 人员/部门混选组件演示页
+    path: "/person-org-demo",
+    component: () => import("@/views/person-org-demo/index"),
+    hidden: true,
+    meta: {
+      id: "101",
+    },
+  },
+  {
     // CommonDialog / TaxUpgradeNotice 组件使用说明 & 演示页
     path: "/dialog-demo",
     component: () => import("@/views/dialog-demo/index"),

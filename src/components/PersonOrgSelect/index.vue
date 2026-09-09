@@ -1,0 +1,166 @@
+<template>
+  <!--
+    PersonOrgSelect 人员/部门混选业务组件
+    职责：
+    1. 弹窗内顶部提供「选择类型」单选：选择人员 / 选择部门
+    2. 下方内嵌 SelectTreePanel（use-dialog=false），根据类型切换 person / org 模式
+    3. 分别缓存两种模式的已选（personSelected / orgSelected），切换时互不丢失
+    4. 点击「确定」合并部门 + 人员数组一次性 emit confirm
+    5. 编辑模式：传入合并数组，按 type 拆分为人员/部门两组分别复现
+
+    实现要点：
+    - SelectTreePanel 用 :key="selectType" 重建：切换类型时整体重挂载，
+      触发其 mounted → initPanel（嵌入式），完成数据重载 + 预填。
+    - 切换类型 / 确定前，先从面板 getSelected() 取回当前模式选择，写回对应缓存。
+  -->
+  <el-dialog
+    :visible="visible"
+    :title="title"
+    :width="dialogWidth"
+    :close-on-click-modal="false"
+    :destroy-on-close="true"
+    append-to-body
+    @close="handleCancel"
+  >
+    <el-form label-width="88px">
+      <!-- 第一项：选择类型 -->
+      <el-form-item label="选择类型">
+        <el-radio-group
+          :value="selectType"
+          @input="handleTypeChange"
+        >
+          <el-radio label="person">选择人员</el-radio>
+          <el-radio label="personOrg">选择部门</el-radio>
+        </el-radio-group>
+      </el-form-item>
+
+      <!-- 内嵌选择面板：按类型切换模式，key 变化时整体重建 -->
+      <el-form-item label-width="0">
+        <SelectTreePanel
+          ref="panel"
+          :key="selectType"
+          :use-dialog="false"
+          :select-type="selectType"
+          edit-mode="edit"
+          :initial-data="currentInitialData"
+          :filter-layout="panelFilterLayout"
+          :fetch-api="fetchApi"
+          :max-count="maxCount"
+          @change="handlePanelChange"
+        />
+      </el-form-item>
+    </el-form>
+
+    <div slot="footer">
+      <el-button @click="handleCancel">取消</el-button>
+      <el-button
+        type="primary"
+        @click="handleConfirm"
+      >确定</el-button>
+    </div>
+  </el-dialog>
+</template>
+
+<script>
+import SelectTreePanel from '@/components/SelectTreePanel/index.vue'
+
+export default {
+  name: 'PersonOrgSelect',
+  components: { SelectTreePanel },
+  props: {
+    // 弹窗显隐（支持 .sync）
+    visible: { type: Boolean, default: false },
+    // 弹窗标题
+    title: { type: String, default: '选择人员/部门' },
+    // 弹窗宽度
+    dialogWidth: { type: String, default: '860px' },
+    // 编辑预填数据：部门 + 人员合并数组（格式同 confirm 返回值，按 item.type 区分）
+    initialData: { type: Array, default: () => [] },
+    // 数据源函数，透传给 SelectTreePanel；为空时其内部使用默认接口
+    fetchApi: { type: Function, default: null },
+    // 最大可选数量，0 不限制（透传给 SelectTreePanel）
+    maxCount: { type: Number, default: 0 }
+  },
+  data() {
+    return {
+      // 当前选择类型：'personOrg' 选部门(展示禁用人员+按人员筛选) | 'person' 选人员，默认选部门
+      selectType: 'personOrg',
+      // 已选部门缓存（type 为 'org'）
+      orgSelected: [],
+      // 已选人员缓存
+      personSelected: []
+    }
+  },
+  computed: {
+    // 当前模式对应的预填数据，供内嵌面板复现已勾选项
+    currentInitialData() {
+      return this.selectType === 'person' ? this.personSelected : this.orgSelected
+    },
+    // 左侧筛选项布局：部门模式(personOrg) 用「名称 + 人员类型 + 人员性质」，不含排班状态/计薪方式；
+    // 人员模式沿用默认全部四项
+    panelFilterLayout() {
+      return this.selectType === 'personOrg'
+        ? 'name, personType, employeeType'
+        : 'name, personType, classManagerId, payStructure'
+    }
+  },
+  watch: {
+    visible(val) {
+      // 打开弹窗时按 initialData 初始化两组缓存
+      if (val) this.initFromData()
+    }
+  },
+  methods: {
+    /**
+     * 根据传入的合并数组拆分为部门 / 人员两组，默认展示「选择部门」
+     */
+    initFromData() {
+      const data = Array.isArray(this.initialData) ? this.initialData : []
+      this.orgSelected = data.filter(item => item.type === 'org')
+      this.personSelected = data.filter(item => item.type === 'person')
+      this.selectType = 'personOrg'
+    },
+
+    /**
+     * 缓存当前模式的选择（切换类型 / 确定前调用），避免切换丢失
+     */
+    cacheCurrentSelection() {
+      const current = this.$refs.panel ? this.$refs.panel.getSelected() : []
+      if (this.selectType === 'person') {
+        this.personSelected = current
+      } else {
+        this.orgSelected = current
+      }
+    },
+
+    /**
+     * 切换选择类型：先缓存离开模式的选择，再切换（触发面板重建 + 预填）
+     */
+    handleTypeChange(newType) {
+      if (newType === this.selectType) return
+      this.cacheCurrentSelection()
+      this.selectType = newType
+    },
+
+    /** 面板内选择实时变化，转发 change（合并两组当前状态） */
+    handlePanelChange(items) {
+      const current = items || []
+      const other = this.selectType === 'person' ? this.orgSelected : this.personSelected
+      this.$emit('change', [...current, ...other])
+    },
+
+    /** 确定：缓存当前模式选择后合并部门 + 人员一次性返回 */
+    handleConfirm() {
+      this.cacheCurrentSelection()
+      const merged = [...this.orgSelected, ...this.personSelected]
+      this.$emit('confirm', merged)
+      this.$emit('update:visible', false)
+    },
+
+    handleCancel() {
+      this.$emit('cancel')
+      this.$emit('update:visible', false)
+    }
+  }
+}
+</script>

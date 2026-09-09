@@ -12,100 +12,177 @@
         </el-button>
       </div>
 
-      <!-- 分组案例：每组下若干卡片，点击「打开演示」用统一弹窗实例呈现 -->
-      <div
-        v-for="group in demoGroups"
-        :key="group.title"
-        class="demo-group"
+      <!-- Tab 切换：SelectTreePanel 演示 / 人员部门混选演示 -->
+      <el-tabs
+        v-model="activeTab"
+        type="card"
       >
-        <h2 class="group-title">{{ group.title }}</h2>
-        <p
-          v-if="group.desc"
-          class="group-desc"
+        <!-- ===== Tab 1：SelectTreePanel 演示 ===== -->
+        <el-tab-pane
+          label="SelectTreePanel 演示"
+          name="tree"
         >
-          {{ group.desc }}
-        </p>
-        <div class="case-grid">
+          <!-- 分组案例：每组下若干卡片，点击「打开演示」用统一弹窗实例呈现 -->
           <div
-            v-for="item in group.cases"
-            :key="item.title"
-            class="case-card"
+            v-for="group in demoGroups"
+            :key="group.title"
+            class="demo-group"
           >
-            <div class="case-head">
-              <span class="case-title">{{ item.title }}</span>
-              <el-button
-                type="primary"
-                size="mini"
-                @click="openDemo(item)"
+            <h2 class="group-title">{{ group.title }}</h2>
+            <p
+              v-if="group.desc"
+              class="group-desc"
+            >
+              {{ group.desc }}
+            </p>
+            <div class="case-grid">
+              <div
+                v-for="item in group.cases"
+                :key="item.title"
+                class="case-card"
               >
-                打开演示
-              </el-button>
+                <div class="case-head">
+                  <span class="case-title">{{ item.title }}</span>
+                  <el-button
+                    type="primary"
+                    size="mini"
+                    @click="openDemo(item)"
+                  >
+                    打开演示
+                  </el-button>
+                </div>
+                <p class="case-desc">{{ item.desc }}</p>
+                <pre class="case-code">{{ item.code }}</pre>
+              </div>
             </div>
-            <p class="case-desc">{{ item.desc }}</p>
-            <pre class="case-code">{{ item.code }}</pre>
           </div>
-        </div>
-      </div>
 
-      <!-- 嵌入式模式：useDialog=false，直接内联渲染 -->
-      <div class="demo-group">
-        <h2 class="group-title">五、嵌入式模式（useDialog = false）</h2>
-        <p class="group-desc">
-          不使用弹窗外壳，直接内联渲染；本例开启右侧筛选框 + 左侧仅「名称 / 人员类型」。当前已选
-          <em class="embed-count">{{ embedCount }}</em> 人。
-        </p>
-        <div class="embed-box">
+          <!-- 嵌入式模式：useDialog=false，直接内联渲染 -->
+          <div class="demo-group">
+            <h2 class="group-title">五、嵌入式模式（useDialog = false）</h2>
+            <p class="group-desc">
+              不使用弹窗外壳，直接内联渲染；本例开启右侧筛选框 + 左侧仅「名称 / 人员类型」。当前已选
+              <em class="embed-count">{{ embedCount }}</em> 人。
+            </p>
+            <div class="embed-box">
+              <SelectTreePanel
+                :use-dialog="false"
+                select-type="person"
+                filter-layout="name, personType"
+                right-filter
+                @change="handleEmbedChange"
+              />
+            </div>
+          </div>
+
+          <!-- 最近一次保存结果 -->
+          <div
+            v-if="result.length > 0"
+            class="result-area"
+          >
+            <h3>最近一次保存结果（{{ result.length }} 项）：</h3>
+            <el-table
+              :data="result"
+              border
+              size="small"
+              max-height="300"
+              style="width: 100%"
+            >
+              <el-table-column prop="id" label="ID" width="120" />
+              <el-table-column prop="name" label="名称" width="100" />
+              <el-table-column prop="type" label="类型" width="80" />
+              <el-table-column label="人员类型" width="100" :formatter="formatPerType" />
+              <el-table-column prop="jobNo" label="工号" width="120" />
+              <el-table-column prop="superId" label="所属组织" />
+            </el-table>
+          </div>
+
+          <!-- 统一弹窗实例：由 openDemo 注入配置，openKey 变化强制重建以应用新 props -->
           <SelectTreePanel
-            :use-dialog="false"
-            select-type="person"
-            filter-layout="name, personType"
-            right-filter
-            @change="handleEmbedChange"
+            v-if="dialogConfig"
+            :key="openKey"
+            v-bind="dialogConfig"
+            :visible.sync="dialogVisible"
+            @confirm="handleConfirm"
           />
-        </div>
-      </div>
+        </el-tab-pane>
 
-      <!-- 最近一次保存结果 -->
-      <div
-        v-if="result.length > 0"
-        class="result-area"
-      >
-        <h3>最近一次保存结果（{{ result.length }} 项）：</h3>
-        <el-table
-          :data="result"
-          border
-          size="small"
-          max-height="300"
-          style="width: 100%"
+        <!-- ===== Tab 2：PersonOrgSelect 人员/部门混选 ===== -->
+        <el-tab-pane
+          label="人员/部门混选"
+          name="personOrg"
         >
-          <el-table-column prop="id" label="ID" width="120" />
-          <el-table-column prop="name" label="名称" width="100" />
-          <el-table-column prop="type" label="类型" width="80" />
-          <el-table-column label="人员类型" width="100" :formatter="formatPerType" />
-          <el-table-column prop="jobNo" label="工号" width="120" />
-          <el-table-column prop="superId" label="所属组织" />
-        </el-table>
-      </div>
+          <div class="demo-group">
+            <h2 class="group-title">PersonOrgSelect 人员/部门混选组件</h2>
+            <p class="group-desc">
+              弹窗内切换「选择人员 / 选择部门」，确定后返回部门 + 人员合并数组；编辑模式传入合并数组自动拆分复现。
+            </p>
+            <div class="case-grid">
+              <div class="case-card">
+                <div class="case-head">
+                  <span class="case-title">新增选择</span>
+                  <el-button
+                    type="primary"
+                    size="mini"
+                    @click="openPersonOrg(false)"
+                  >
+                    打开演示
+                  </el-button>
+                </div>
+                <p class="case-desc">空白打开，默认「选择部门」，可切换到「选择人员」。</p>
+                <pre class="case-code">:visible.sync="visible"</pre>
+              </div>
+              <div class="case-card">
+                <div class="case-head">
+                  <span class="case-title">编辑选择（含预填）</span>
+                  <el-button
+                    type="primary"
+                    size="mini"
+                    @click="openPersonOrg(true)"
+                  >
+                    打开演示
+                  </el-button>
+                </div>
+                <p class="case-desc">传入部门 + 人员合并数组，按 type 拆分并复现已勾选。</p>
+                <pre class="case-code">:initial-data="mergedArray"</pre>
+              </div>
+            </div>
+            <div
+              v-if="personOrgResult.length > 0"
+              class="person-org-result"
+            >
+              <span>已选部门（{{ personOrgOrgCount }}）：{{ personOrgOrgNames || '无' }}</span>
+              <span>已选人员（{{ personOrgPersonCount }}）：{{ personOrgPersonNames || '无' }}</span>
+            </div>
+          </div>
 
-      <!-- 统一弹窗实例：由 openDemo 注入配置，openKey 变化强制重建以应用新 props -->
-      <SelectTreePanel
-        v-if="dialogConfig"
-        :key="openKey"
-        v-bind="dialogConfig"
-        :visible.sync="dialogVisible"
-        @confirm="handleConfirm"
-      />
+          <!-- PersonOrgSelect 弹窗实例（变量控制显隐） -->
+          <PersonOrgSelect
+            :visible.sync="personOrgVisible"
+            :initial-data="personOrgEditData"
+            @confirm="handlePersonOrgConfirm"
+          />
+        </el-tab-pane>
+      </el-tabs>
     </div>
   </div>
 </template>
 
 <script>
 import SelectTreePanel from '@/components/SelectTreePanel/index.vue'
+import PersonOrgSelect from '@/components/PersonOrgSelect/index.vue'
 
 // 人员编辑模式的预填数据（id 需为树中真实存在的人员节点）
 const PERSON_INITIAL = [
   { id: 'p_00001', copId: 'p_00001', name: '张三', type: 'person' },
   { id: 'p_00006', copId: 'p_00006', name: '周八', type: 'person' }
+]
+
+// PersonOrgSelect 编辑预填：部门 + 人员合并数组（id 需为树中真实存在的节点）
+const PERSON_ORG_INITIAL = [
+  { id: 'dept_tech', copId: 'dept_tech', name: '技术研发部', type: 'org' },
+  { id: 'p_00001', copId: 'p_00001', name: '余刚', type: 'person' },
+  { id: 'p_00002', copId: 'p_00002', name: '罗凡', type: 'person' }
 ]
 
 // 人员类型映射（用于结果表格展示中文名，与组件内 personTypeList 一致）
@@ -120,14 +197,19 @@ const PERSON_TYPE_MAP = {
 
 export default {
   name: 'Demo',
-  components: { SelectTreePanel },
+  components: { SelectTreePanel, PersonOrgSelect },
   data() {
     return {
+      activeTab: 'tree',    // 当前激活的 tab：tree / personOrg
       result: [],           // 最近一次保存的选中结果
       embedCount: 0,        // 嵌入式实例的已选数量
       dialogVisible: false, // 统一弹窗显隐
       dialogConfig: null,   // 当前打开案例的 props
       openKey: 0,           // 递增 key，切换案例时强制重建弹窗
+      // ===== PersonOrgSelect 顶部模块状态 =====
+      personOrgVisible: false,  // 混选弹窗显隐（变量控制）
+      personOrgEditData: [],    // 混选编辑预填（部门 + 人员合并数组）
+      personOrgResult: [],      // 混选确定后的合并结果
       // 案例分组配置：每个 case 的 props 即传给 SelectTreePanel 的属性
       demoGroups: [
         {
@@ -164,7 +246,7 @@ export default {
         },
         {
           title: '二、左侧筛选项布局 filterLayout',
-          desc: '用逗号分隔字符串控制左侧筛选框的显示与顺序。可选 key：name / personType / classManagerId / payStructure。',
+          desc: '用逗号分隔字符串控制左侧筛选框的显示与顺序。可选 key：name / personType / classManagerId / payStructure / employeeType。',
           cases: [
             {
               title: '仅名称搜索',
@@ -201,6 +283,12 @@ export default {
               desc: '默认布局，展示全部筛选。',
               code: 'filter-layout="name, personType,\n  classManagerId, payStructure"',
               props: { selectType: 'person', filterLayout: 'name, personType, classManagerId, payStructure' }
+            },
+            {
+              title: '名称 + 人员性质',
+              desc: '搜索框 + 人员性质（employeeType）。选中某性质后，无该性质的人员会被隐藏（约 1/4 mock 人员无性质）。',
+              code: 'filter-layout="name, employeeType"',
+              props: { selectType: 'person', filterLayout: 'name, employeeType' }
             },
             {
               title: '隐藏计薪方式',
@@ -262,10 +350,36 @@ export default {
       ]
     }
   },
+  computed: {
+    // PersonOrgSelect 结果拆分展示：部门 / 人员的数量与名称
+    personOrgOrgCount() {
+      return this.personOrgResult.filter(i => i.type === 'org').length
+    },
+    personOrgPersonCount() {
+      return this.personOrgResult.filter(i => i.type === 'person').length
+    },
+    personOrgOrgNames() {
+      return this.personOrgResult.filter(i => i.type === 'org').map(i => i.name).join('、')
+    },
+    personOrgPersonNames() {
+      return this.personOrgResult.filter(i => i.type === 'person').map(i => i.name).join('、')
+    }
+  },
   methods: {
     // 跳转到 SelectTreePanel 组件完整演示文档页
     goToDoc() {
       this.$router.push('/select-tree-demo')
+    },
+    // 打开 PersonOrgSelect：edit=true 时带预填，通过变量控制显隐
+    openPersonOrg(edit) {
+      this.personOrgEditData = edit ? PERSON_ORG_INITIAL : []
+      this.personOrgVisible = true
+    },
+    // PersonOrgSelect 确定：拿到部门 + 人员合并数组
+    handlePersonOrgConfirm(items) {
+      this.personOrgResult = items
+      // eslint-disable-next-line no-console
+      console.log('【混选保存】部门+人员:', JSON.parse(JSON.stringify(items)))
     },
     // 打开指定案例：组装最终 props（含编辑预填、校验、下载），换 key 重建弹窗
     openDemo(item) {
@@ -386,5 +500,16 @@ export default {
   border: 1px solid #ebeef5;
   border-radius: 6px;
   padding: 12px;
+}
+.person-org-result {
+  margin-top: 12px;
+  padding: 10px 14px;
+  background: #f5f7fa;
+  border-radius: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: #606266;
 }
 </style>

@@ -24,16 +24,23 @@
     @close="handleCancel"
   >
     <el-form label-width="88px">
-      <!-- 第一项：选择类型 -->
-      <el-form-item label="选择类型">
-        <el-radio-group
-          :value="selectType"
-          @input="handleTypeChange"
+      <!-- 第一项：选择类型（左右分栏 Tab：选中项红字 + 底部红线） -->
+      <div class="type-tabs">
+        <div
+          class="type-tab"
+          :class="{ 'is-active': selectType === 'person' }"
+          @click="handleTypeChange('person')"
         >
-          <el-radio label="person">选择人员</el-radio>
-          <el-radio label="personOrg">选择部门</el-radio>
-        </el-radio-group>
-      </el-form-item>
+          人员
+        </div>
+        <div
+          class="type-tab"
+          :class="{ 'is-active': selectType === 'personOrg' }"
+          @click="handleTypeChange('personOrg')"
+        >
+          部门
+        </div>
+      </div>
 
       <!-- 内嵌选择面板：selectType 切换或 openKey 自增时整体重建 -->
       <el-form-item label-width="0">
@@ -84,8 +91,8 @@ export default {
   },
   data() {
     return {
-      // 当前选择类型：'personOrg' 选部门(展示禁用人员+按人员筛选) | 'person' 选人员，默认选部门
-      selectType: 'personOrg',
+      // 当前选择类型：'person' 选人员（默认） | 'personOrg' 选部门(展示禁用人员+按人员筛选)
+      selectType: 'person',
       // 递增 key：每次打开弹窗自增，拼进面板 key 强制重建以重新调用 fetch-api
       openKey: 0,
       // 已选部门缓存（type 为 'org'）
@@ -118,13 +125,13 @@ export default {
   },
   methods: {
     /**
-     * 根据传入的合并数组拆分为部门 / 人员两组，默认展示「选择部门」
+     * 根据传入的合并数组拆分为部门 / 人员两组，默认展示「人员」
      */
     initFromData() {
       const data = Array.isArray(this.initialData) ? this.initialData : []
       this.orgSelected = data.filter(item => item.type === 'org')
       this.personSelected = data.filter(item => item.type === 'person')
-      this.selectType = 'personOrg'
+      this.selectType = 'person'
     },
 
     /**
@@ -170,3 +177,28 @@ export default {
   }
 }
 </script>
+
+<style lang="less" scoped>
+/* 选择类型：左右分栏 Tab，选中项红字 + 底部红线 */
+.type-tabs {
+  display: flex;
+  border-bottom: 1px solid #ebeef5;
+  margin-bottom: 16px;
+}
+.type-tab {
+  flex: 1;
+  text-align: center;
+  line-height: 40px;
+  cursor: pointer;
+  font-size: 15px;
+  color: #606266;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px; /* 让 2px 红线压住底部 1px 灰线 */
+  transition: color 0.2s;
+}
+.type-tab.is-active {
+  color: #e9132b;
+  border-bottom-color: #e9132b;
+  font-weight: 500;
+}
+</style>

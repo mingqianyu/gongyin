@@ -21,6 +21,7 @@
     :close-on-click-modal="false"
     :destroy-on-close="true"
     append-to-body
+    width="90%"
     @close="handleCancel"
   >
     <el-form label-width="88px">
@@ -61,88 +62,88 @@
 
     <div slot="footer">
       <el-button @click="handleCancel">取消</el-button>
-      <el-button
-        type="primary"
-        @click="handleConfirm"
-      >确定</el-button>
+      <el-button type="primary" @click="handleConfirm">确定</el-button>
     </div>
   </el-dialog>
 </template>
 
 <script>
-import SelectTreePanel from '@/components/SelectTreePanel/index.vue'
+import SelectTreePanel from "@/components/SelectTreePanel/index.vue";
 
 export default {
-  name: 'PersonOrgSelect',
+  name: "PersonOrgSelect",
   components: { SelectTreePanel },
   props: {
     // 弹窗显隐（支持 .sync）
     visible: { type: Boolean, default: false },
     // 弹窗标题
-    title: { type: String, default: '选择人员/部门' },
+    title: { type: String, default: "选择人员/部门" },
     // 弹窗宽度
-    dialogWidth: { type: String, default: '860px' },
+    dialogWidth: { type: String, default: "860px" },
     // 编辑预填数据：部门 + 人员合并数组（格式同 confirm 返回值，按 item.type 区分）
     initialData: { type: Array, default: () => [] },
     // 数据源函数，透传给 SelectTreePanel；为空时其内部使用默认接口
     fetchApi: { type: Function, default: null },
     // 最大可选数量，0 不限制（透传给 SelectTreePanel）
-    maxCount: { type: Number, default: 0 }
+    maxCount: { type: Number, default: 0 },
   },
   data() {
     return {
       // 当前选择类型：'person' 选人员（默认） | 'personOrg' 选部门(展示禁用人员+按人员筛选)
-      selectType: 'person',
+      selectType: "person",
       // 递增 key：每次打开弹窗自增，拼进面板 key 强制重建以重新调用 fetch-api
       openKey: 0,
       // 已选部门缓存（type 为 'org'）
       orgSelected: [],
       // 已选人员缓存
-      personSelected: []
-    }
+      personSelected: [],
+    };
   },
   computed: {
     // 当前模式对应的预填数据，供内嵌面板复现已勾选项
     currentInitialData() {
-      return this.selectType === 'person' ? this.personSelected : this.orgSelected
+      return this.selectType === "person"
+        ? this.personSelected
+        : this.orgSelected;
     },
-    // 左侧筛选项布局：部门模式(personOrg) 用「名称 + 人员类型 + 人员性质」，不含排班状态/计薪方式；
-    // 人员模式沿用默认全部四项
+    // 左侧筛选项布局：两种模式均在首位展示「部门名称」筛选框（orgName），便于按部门定位；
+    // 部门模式(personOrg) 用「部门名称 + 名称 + 人员类型 + 人员性质」，不含排班状态/计薪方式；
+    // 人员模式用「部门名称 + 名称 + 人员类型 + 排班状态 + 计薪方式」
     panelFilterLayout() {
-      return this.selectType === 'personOrg'
-        ? 'name, personType, employeeType'
-        : 'name, personType, classManagerId, payStructure'
-    }
+      return this.selectType === "personOrg"
+        ? "orgName, name, personType, employeeType"
+        : "orgName, name, personType, classManagerId, payStructure";
+    },
   },
   watch: {
     visible(val) {
       // 打开弹窗时按 initialData 初始化两组缓存，并自增 openKey 强制面板重建（重新拉取数据）
       if (val) {
-        this.initFromData()
-        this.openKey++
+        this.initFromData();
+        this.openKey++;
       }
-    }
+    },
   },
   methods: {
     /**
      * 根据传入的合并数组拆分为部门 / 人员两组，默认展示「人员」
      */
     initFromData() {
-      const data = Array.isArray(this.initialData) ? this.initialData : []
-      this.orgSelected = data.filter(item => item.type === 'org')
-      this.personSelected = data.filter(item => item.type === 'person')
-      this.selectType = 'person'
+      const data = Array.isArray(this.initialData) ? this.initialData : [];
+      this.orgSelected = data.filter((item) => item.type === "org");
+      this.personSelected = data.filter((item) => item.type === "person");
+      this.selectType = "person";
     },
 
     /**
      * 缓存当前模式的选择（切换类型 / 确定前调用），避免切换丢失
      */
     cacheCurrentSelection() {
-      const current = this.$refs.panel ? this.$refs.panel.getSelected() : []
-      if (this.selectType === 'person') {
-        this.personSelected = current
+      const current = this.$refs.panel ? this.$refs.panel.getSelected() : [];
+      if (this.selectType === "person") {
+        this.personSelected = current;
       } else {
-        this.orgSelected = current
+        this.orgSelected = current;
       }
     },
 
@@ -150,32 +151,33 @@ export default {
      * 切换选择类型：先缓存离开模式的选择，再切换（触发面板重建 + 预填）
      */
     handleTypeChange(newType) {
-      if (newType === this.selectType) return
-      this.cacheCurrentSelection()
-      this.selectType = newType
+      if (newType === this.selectType) return;
+      this.cacheCurrentSelection();
+      this.selectType = newType;
     },
 
     /** 面板内选择实时变化，转发 change（合并两组当前状态） */
     handlePanelChange(items) {
-      const current = items || []
-      const other = this.selectType === 'person' ? this.orgSelected : this.personSelected
-      this.$emit('change', [...current, ...other])
+      const current = items || [];
+      const other =
+        this.selectType === "person" ? this.orgSelected : this.personSelected;
+      this.$emit("change", [...current, ...other]);
     },
 
     /** 确定：缓存当前模式选择后合并部门 + 人员一次性返回 */
     handleConfirm() {
-      this.cacheCurrentSelection()
-      const merged = [...this.orgSelected, ...this.personSelected]
-      this.$emit('confirm', merged)
-      this.$emit('update:visible', false)
+      this.cacheCurrentSelection();
+      const merged = [...this.orgSelected, ...this.personSelected];
+      this.$emit("confirm", merged);
+      this.$emit("update:visible", false);
     },
 
     handleCancel() {
-      this.$emit('cancel')
-      this.$emit('update:visible', false)
-    }
-  }
-}
+      this.$emit("cancel");
+      this.$emit("update:visible", false);
+    },
+  },
+};
 </script>
 
 <style lang="less" scoped>

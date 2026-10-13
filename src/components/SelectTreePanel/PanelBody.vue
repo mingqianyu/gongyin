@@ -34,9 +34,22 @@
       <div v-if="isPersonFilterMode" class="filter-area">
         <div class="filter-row">
           <template v-for="key in filterLayoutList">
+            <!-- 部门名称筛选（需求一）：输入部门名定位命中部门及其整棵下属子树 -->
+            <el-input
+              v-if="key === 'orgName'"
+              :key="key"
+              v-model="orgNameKeyword"
+              prefix-icon="el-icon-search"
+              placeholder="请输入部门名称搜索"
+              clearable
+              size="small"
+              class="filter-cell filter-input"
+              @input="debouncedPersonSearch"
+              @clear="handlePersonSearchClear"
+            />
             <!-- 名称/工号搜索 -->
             <el-input
-              v-if="key === 'name'"
+              v-else-if="key === 'name'"
               :key="key"
               v-model="searchText"
               prefix-icon="el-icon-search"
@@ -45,7 +58,7 @@
               size="small"
               class="filter-cell filter-input"
               @input="debouncedPersonSearch"
-              @clear="runPersonSearch"
+              @clear="handlePersonSearchClear"
             />
             <!-- 人员类型 -->
             <el-select
@@ -125,7 +138,7 @@
           size="small"
           class="filter-input"
           @input="debouncedOrgSearch"
-          @clear="runOrgSearch"
+          @clear="handleOrgSearchClear"
         />
       </div>
 
@@ -142,7 +155,19 @@
           :virtual-scroll="true"
           height="280px"
           @check="handleCheck"
-        />
+        >
+          <!--
+            自定义节点内容（需求一）：命中部门整名高亮。
+            scoped slot 仅替换 label 区，不影响 checkbox / 展开图标 / 禁用态。
+            命中判断走 _hitOrgKeySet（O(1)），整名变色、不拼接用户输入，无 XSS 风险。
+          -->
+          <template #default="{ data }">
+            <span
+              class="st-node-label"
+              :class="{ 'st-hl': isHitOrg(data) }"
+            >{{ data.name }}</span>
+          </template>
+        </vue-easy-tree>
       </div>
     </div>
 
@@ -366,6 +391,10 @@ export default {
       // org 模式：已 stripPersons 处理，节点引用与渲染一致（修复历史的 disabled 不同步 bug）
       selectedItems: [], // 已选项（数组元素含 disabled 字段）
       searchText: "", // 搜索关键词（input v-model）
+      orgNameKeyword: "", // 部门筛选框输入值（需求一，v-model）
+      // 需求一：部门筛选版本号，每次重算命中集合后自增，供 scoped slot 的 isHitOrg 建立响应式依赖，
+      // 保证高亮集合变化时已渲染节点能重新求值（_hitOrgKeySet 本身非响应式）。
+      orgFilterVersion: 0,
       filterClassManagerId: "", // 排班状态筛选：'1'=已排班，'0'=未排班，''=全部
       filterPayStructure: "", // 计薪方式筛选：'60010001'=时薪，'60010002'=月薪
       expandedKeys: [], // 默认展开的节点 ID
@@ -423,6 +452,7 @@ export default {
     // 渲染顺序即数组顺序（对标 element-ui layout）。
     filterLayoutList() {
       const VALID_KEYS = [
+        "orgName",
         "name",
         "personType",
         "classManagerId",
@@ -547,11 +577,20 @@ export default {
     // ===== 非响应式缓存的显式初始化 =====
     // _allPersons：持有全部人员节点（loadData 时填充），供 getFilteredVisiblePersons 复用
     // _nodeMap：节点 ID → 节点引用的 Map（loadData 时构建），供 findNodeById O(1) 查找
-    // _currentKeywords：当前搜索关键词解析结果（runPersonSearch 时填充），供 filterNode 复用
     // 都用 _ 前缀挂实例上，跳过 Vue 响应式追踪；显式初始化为 null 避免 undefined 误判
     this._allPersons = null;
     this._nodeMap = null;
-    this._currentKeywords = null;
+    // ===== 需求一：部门筛选相关非响应式缓存 =====
+    // _visibleKeySet：当前部门筛选下「可见节点唯一键」集合（祖先链 + 命中子树全部节点）。
+    //   为 null 表示无部门筛选，filterNode 走原逻辑；非 null 时 filterNode O(1) 查表。
+    // _hitOrgKeySet：命中部门自身的唯一键集合，供 scoped slot 整名高亮判断。
+    // _descendantOrgKeysToCollapse：命中部门的后代组织键集合（命中部门自身不含），
+    //   供 filter 后 collapse 纠正，实现「命中部门展开、子部门默认收起」。
+    // _lastOrgFilterKeyword：上次用于计算可见集合的部门关键词，用于跳过关键词未变时的整树重算。
+    this._visibleKeySet = null;
+    this._hitOrgKeySet = null;
+    this._descendantOrgKeysToCollapse = null;
+    this._lastOrgFilterKeyword = null;
   },
   beforeDestroy() {
     // 防抖函数需要 cancel，避免组件销毁后仍触发 filter
@@ -563,7 +602,11 @@ export default {
     // 这些缓存可能持有上千节点对象的引用，组件销毁时显式置空，避免延迟回收
     this._allPersons = null;
     this._nodeMap = null;
-    this._currentKeywords = null;
+    // 需求一：释放部门筛选缓存
+    this._visibleKeySet = null;
+    this._hitOrgKeySet = null;
+    this._descendantOrgKeysToCollapse = null;
+    this._lastOrgFilterKeyword = null;
   },
   methods: {
     /**
@@ -579,6 +622,7 @@ export default {
       if (this.$refs.tree) this.$refs.tree.setCheckedAll(false);
       this.selectedItems = [];
       this.searchText = "";
+      this.orgNameKeyword = "";
       this.filterClassManagerId = "";
       this.filterPayStructure = "";
       this.selectedPersonType = "";
@@ -587,6 +631,11 @@ export default {
       this.rightSearchKeyword = "";
       this.rightClassManagerId = "";
       this.rightPayStructure = "";
+      // 需求一：清空部门筛选缓存，避免下次打开残留
+      this._visibleKeySet = null;
+      this._hitOrgKeySet = null;
+      this._descendantOrgKeysToCollapse = null;
+      this._lastOrgFilterKeyword = null;
       const disabled = this.editMode === "edit-disabled";
       this.disabledIdSet = disabled
         ? new Set(this.initialData.map((item) => this.getUniqueKey(item)))
@@ -617,6 +666,7 @@ export default {
     reset() {
       this.selectedItems = [];
       this.searchText = "";
+      this.orgNameKeyword = "";
       this.filterClassManagerId = "";
       this.filterPayStructure = "";
       this.selectedPersonType = "";
@@ -626,7 +676,11 @@ export default {
       this.rightClassManagerId = "";
       this.rightPayStructure = "";
       // 搜索关键词缓存同步清空，避免下次打开时 filterNode 读到上次搜索的残留
-      this._currentKeywords = null;
+      // 需求一：清空部门筛选缓存
+      this._visibleKeySet = null;
+      this._hitOrgKeySet = null;
+      this._descendantOrgKeysToCollapse = null;
+      this._lastOrgFilterKeyword = null;
       // ===== 性能优化（优化项 1 - 关闭/取消卡死治本）=====
       // 旧实现用 setCheckedKeys([])，其内部 _getAllNodes()+sort()+对全树每个节点 setChecked(false)，
       // 万级树固定 O(N) 全树遍历 + 1 万次响应式写，且 reset 走 index.vue 的 watch.visible（无 loading 遮罩），
@@ -1112,15 +1166,19 @@ export default {
       );
       // 是否处于「有筛选」状态：有筛选才需要剔除被筛掉的级联人员；无筛选则 getCheckedNodes 即最终结果。
       // ===== 优化项 B（小改 - 消除重复计算）=====
-      // 直接看三个筛选字段的原始值判断「有无筛选」，避免调 hasActiveFilter() 里的 parseKeywords；
-      // 搜索词只需 trim 判空（无需 split/去重），其余两项直接判真。
-      // 有筛选时才调一次 getFilteredVisiblePersons()（其内部含唯一一次 parseKeywords + 全表过滤），
+      // 直接看筛选字段的原始值判断「有无筛选」，避免调 hasActiveFilter() 里的 parseKeywords；
+      // 搜索词只需 trim 判空（无需 split/去重），其余项直接判真。
+      // 有筛选时才调一次 getFilteredVisiblePersons()（其内部含唯一一次 parseKeywords + 全表过滤 + 部门筛选叠加），
       // 不再像旧实现那样先 hasActiveFilter 算一遍 parseKeywords、再 getFilteredVisiblePersons 又算一遍。
+      // 需求一：orgNameKeyword（部门筛选）也必须纳入 —— 否则勾选可见祖先/命中部门时，
+      //   级联会把被部门筛选隐藏的人员一并选中。selectedEmployeeType（人员性质）同理一并纳入。
       const hasFilter = !!(
         this.searchText.trim() ||
+        this.orgNameKeyword.trim() ||
         this.filterClassManagerId ||
         this.filterPayStructure ||
-        this.selectedPersonType
+        this.selectedPersonType ||
+        this.selectedEmployeeType
       );
       // 仅在有筛选时才构建匹配集合（无筛选时全部命中，无需计算，省一次整表过滤）
       const matchedIdSet = hasFilter
@@ -1262,11 +1320,15 @@ export default {
       //     无筛选时不存在「被禁用但不该选」的人员，全勾安全；右侧 selectedItems 仍按 visiblePersons
       //     构建（不含组织/disabled 字段对外无影响），左右一致。
       //   - 有筛选全选：只勾命中的少量人员，逐个 setChecked 数量小，O(M²) 不会爆，保持原逻辑。
+      // 需求一：orgNameKeyword（部门筛选）必须纳入 hasFilter —— 否则部门筛选生效时误判为「无筛选」，
+      //   走 setCheckedAll(true) 会把被部门筛选隐藏的全树人员一并勾中。selectedEmployeeType 同理纳入。
       const hasFilter = !!(
         this.searchText.trim() ||
+        this.orgNameKeyword.trim() ||
         this.filterClassManagerId ||
         this.filterPayStructure ||
-        this.selectedPersonType
+        this.selectedPersonType ||
+        this.selectedEmployeeType
       );
       const applyChecked = () => {
         if (hasFilter) {
@@ -1288,36 +1350,68 @@ export default {
     },
 
     /**
-     * 选人员模式搜索：解析关键词 → 校验上限 → 触发 tree.filter
+     * 选人员模式搜索：解析关键词 → 校验上限 → 预计算部门筛选可见集合 → 触发 tree.filter → collapse 纠正
      * 关键词超过 50 时不调用 filter（避免大量误匹配），但保留用户输入文字便于其修正
      */
     runPersonSearch() {
-      const keywords = this.parseKeywords(this.searchText);
+      // searchText 统一 trim 归一，避免纯空格输入在各方法间口径不一致
+      const searchText = this.searchText.trim();
+      const keywords = this.parseKeywords(searchText);
       if (keywords.length > 50) {
         this.$message.warning("批量搜索上限为50人，请减少搜索条件");
         return;
       }
-      // ===== 优化项 6：搜索关键词缓存 =====
-      // 把解析后的 keywords 缓存到 _currentKeywords 非响应式属性，
-      // 后续 filterNode 在每个人员节点上都直接读缓存，避免重复 split/trim/filter
-      // 5000 节点搜索时累计节省几千次字符串操作
-      this._currentKeywords = keywords;
+      // ===== 需求一：部门筛选预计算 =====
+      // 先按 orgNameKeyword 算出可见集合 / 命中部门 / 待收起后代组织；
+      // filterNode 内部直接读 _visibleKeySet 做 O(1) 查表。
+      this.computeOrgFilterVisibleSet();
       this.$refs.tree.filter({
-        text: this.searchText,
+        text: searchText,
         classManagerId: this.filterClassManagerId,
         payStructure: this.filterPayStructure,
         personType: this.selectedPersonType, // 新增：人员类型筛选
         employeeType: this.selectedEmployeeType, // 新增：人员性质筛选
       });
-      // ===== 新增（需求 2）=====
-      // 筛选后重算各组织的禁用状态：子树内无符合条件人员的组织禁用、不可勾选。
-      // 清空筛选时所有人员命中，组织自动恢复可选。
-      this.updateOrgDisabledByFilter();
+      // ===== 需求一：filter 后收起命中部门的子部门（命中部门自身保持展开）=====
+      // 仅「纯部门筛选」（无人员条件）时收起子部门以展示部门结构；
+      // 叠加人员条件时用户在找人，需保持 filter 的展开直达匹配人员，不收起。
+      const hasPersonCond = !!(
+        searchText ||
+        this.filterClassManagerId ||
+        this.filterPayStructure ||
+        this.selectedPersonType ||
+        this.selectedEmployeeType
+      );
+      if (!hasPersonCond) this.collapseDescendantOrgs();
     },
 
-    /** 选组织模式搜索 */
+    /** 选组织模式搜索：orgNameKeyword 与 searchText 二者取其一作部门关键词 */
     runOrgSearch() {
-      this.$refs.tree.filter(this.searchText);
+      // org 模式部门关键词：优先 orgNameKeyword（layout 配置了 orgName 框时），
+      // 否则用原搜索框 searchText（现有「搜索组织名称」框，向后兼容）。
+      this.computeOrgFilterVisibleSet();
+      this.$refs.tree.filter(this.getOrgFilterKeyword());
+      this.collapseDescendantOrgs();
+    },
+
+    /** 清除按钮点击（person/personOrg）：先取消待执行防抖，避免 clear 与 input 重复跑 filter */
+    handlePersonSearchClear() {
+      this.debouncedPersonSearch.cancel();
+      this.runPersonSearch();
+    },
+
+    /** 清除按钮点击（org）：先取消待执行防抖，避免 clear 与 input 重复跑 filter */
+    handleOrgSearchClear() {
+      this.debouncedOrgSearch.cancel();
+      this.runOrgSearch();
+    },
+
+    /** 当前生效的部门筛选关键词：person/personOrg 用 orgNameKeyword；org 用 orgNameKeyword 兜底 searchText */
+    getOrgFilterKeyword() {
+      if (this.selectType === "org") {
+        return (this.orgNameKeyword || this.searchText || "").trim();
+      }
+      return (this.orgNameKeyword || "").trim();
     },
 
     /** 解析搜索关键词：支持中英文逗号分隔、去空、去重 */
@@ -1330,34 +1424,168 @@ export default {
     },
 
     /**
+     * ===== 需求一：预计算部门筛选可见集合 =====
+     * 根据当前部门关键词，一次 DFS 遍历整树算出三份集合（均用唯一键）：
+     *   - _visibleKeySet：祖先链（仅路径部门）∪ 命中部门整棵子树（含人员）→ filterNode O(1) 查表
+     *   - _hitOrgKeySet：命中部门 + 命中子树内同名命中的子部门 → scoped slot 整名高亮
+     *   - _descendantOrgKeysToCollapse：命中部门的后代组织（自身不含）→ filter 后收起子部门
+     * 关键词为空时三份集合全部置 null，表示无部门筛选，filterNode 走原逻辑。
+     *
+     * 命中判断：组织节点且 name 模糊包含关键词。命中部门的整棵子树（含人员）全部可见；
+     * 其所有祖先部门仅作路径加入可见集合（祖先的直属人员不会被加入，因为只对命中子树收集人员）。
+     *
+     * 性能：部门关键词未变化时直接跳过整树 DFS 重算（人员条件变化不影响部门可见集合）。
+     * 每次（重）算后自增 orgFilterVersion，供高亮判断建立响应式依赖。
+     */
+    computeOrgFilterVisibleSet() {
+      const keyword = this.getOrgFilterKeyword();
+      // 部门关键词未变化 → 可见集合不变，跳过整树 DFS（人员条件变化走 filterNode 即可）
+      if (keyword === this._lastOrgFilterKeyword) return;
+      this._lastOrgFilterKeyword = keyword;
+      this.orgFilterVersion++;
+      if (!keyword) {
+        this._visibleKeySet = null;
+        this._hitOrgKeySet = null;
+        this._descendantOrgKeysToCollapse = null;
+        return;
+      }
+      const visible = new Set();
+      const hitOrg = new Set();
+      const toCollapse = new Set();
+      // 把某节点整棵子树（含人员）全部键加入 visible；后代组织加入 toCollapse；
+      // 子树内同名命中的子部门也加入 hitOrg（所有同名部门都高亮）。
+      const collectSubtree = (node, isHitRoot) => {
+        visible.add(this.getUniqueKey(node));
+        if (!isHitRoot && this.isOrgNode(node)) {
+          // 命中部门自身保持展开、不收起；其后代组织才需要收起
+          toCollapse.add(this.getUniqueKey(node));
+          // 后代组织若名字同样包含关键词，一并高亮
+          if (node.name && node.name.indexOf(keyword) !== -1) {
+            hitOrg.add(this.getUniqueKey(node));
+          }
+        }
+        if (node.children) {
+          for (const child of node.children) collectSubtree(child, false);
+        }
+      };
+      // DFS 携带祖先路径栈；命中则把路径栈全部入 visible，并收集整棵子树
+      const dfs = (node, ancestors) => {
+        const hit =
+          this.isOrgNode(node) && node.name && node.name.indexOf(keyword) !== -1;
+        if (hit) {
+          hitOrg.add(this.getUniqueKey(node));
+          // 祖先链仅作路径加入（不含祖先直属人员）
+          for (const anc of ancestors) visible.add(this.getUniqueKey(anc));
+          // 命中部门整棵子树全部可见（子树内同名子部门由 collectSubtree 一并加入 hitOrg）
+          collectSubtree(node, true);
+          // 命中部门子树已整体处理完，无需再向下 dfs
+          return;
+        }
+        if (node.children) {
+          const nextAncestors = ancestors.concat(node);
+          for (const child of node.children) dfs(child, nextAncestors);
+        }
+      };
+      for (const root of this.treeData) dfs(root, []);
+      this._visibleKeySet = visible;
+      this._hitOrgKeySet = hitOrg;
+      this._descendantOrgKeysToCollapse = toCollapse;
+    },
+
+    /**
+     * ===== 需求一：filter 后收起命中部门的子部门 =====
+     * vue-easy-tree 的 filter() 会强制展开所有可见非叶子节点（tree-store.js:65），
+     * expandedKeys 无法阻止，故需在 filter 之后遍历 _descendantOrgKeysToCollapse 逐个 collapse()。
+     * 命中部门自身与路径链祖先保持展开。无部门筛选时集合为 null，直接跳过。
+     */
+    collapseDescendantOrgs() {
+      if (!this._descendantOrgKeysToCollapse || !this.$refs.tree) return;
+      const tree = this.$refs.tree;
+      this._descendantOrgKeysToCollapse.forEach((key) => {
+        const node = tree.getNode(key);
+        if (node) node.collapse();
+      });
+    },
+
+    /** scoped slot 高亮判断：节点是否为命中部门（整名变色） */
+    isHitOrg(data) {
+      // 读一次响应式 orgFilterVersion 建立依赖：命中集合变化（版本号自增）时，
+      // 模板的 :class 绑定会重新求值，避免因 _hitOrgKeySet 非响应式而高亮不更新。
+      void this.orgFilterVersion;
+      return !!(
+        this._hitOrgKeySet && this._hitOrgKeySet.has(this.getUniqueKey(data))
+      );
+    },
+
+    /**
      * 树节点过滤函数（vue-easy-tree filter-node-method）
-     * 选组织模式：仅按名称过滤
-     * 选人员 / personOrg 模式：人员节点按 关键词/排班/计薪/人员类型 综合匹配；
-     *   组织节点的处理按模式区分（见下方）。
+     *
+     * 分流（需求一 / 需求二合并）：
+     *   A. 有部门筛选（_visibleKeySet 非 null）：节点是否可见先看是否在可见集合内；
+     *      · 不在集合 → false（隐藏）
+     *      · 在集合内：
+     *          - org 节点：纯部门筛选（无人员条件）→ true（整棵子树含空子部门都显示）；
+     *            叠加人员条件（方案Y）→ 仅命中部门自身 true，其余交父级联动，
+     *            子树无匹配人员的子部门隐藏。
+     *          - person 节点 → 再叠加人员维度条件（姓名/类型/排班/计薪/性质）
+     *   B. 无部门筛选（_visibleKeySet 为 null）：走原人员多维匹配逻辑。
+     *      org 节点统一返回 false（需求二）——自身不匹配人员条件，由 filter 父级联动决定显隐：
+     *      子树有匹配人员则该组织自动保留、否则隐藏（person 不再置灰，与 personOrg/org 一致）。
      *
      * classManagerId 业务约定：有值=已排班（不论值是什么），null/空=未排班
      * 这里 filterClassManagerId='1' 时检查 !!data.classManagerId，'0' 时检查 !data.classManagerId
      */
     filterNode(value, data) {
+      // org 纯选组织模式：有部门筛选集合时按集合查表，否则无筛选全展示
       if (this.selectType === "org") {
-        if (!value) return true;
-        return this.isOrgNode(data) && data.name.indexOf(value) !== -1;
+        if (this._visibleKeySet) {
+          return this._visibleKeySet.has(this.getUniqueKey(data));
+        }
+        return true;
       }
+      // person / personOrg 模式
       const { text, classManagerId, payStructure, personType, employeeType } =
         value || {};
-      if (
-        !text &&
-        !classManagerId &&
-        !payStructure &&
-        !personType &&
-        !employeeType
-      )
-        return true;
-      // 组织节点（org/cus）：
-      // - person 模式：始终保留作为人员容器（配合 updateOrgDisabledByFilter 把无匹配人员的组织置灰）
-      // - personOrg 模式：组织自身不匹配，返回 false，交给树 filter 的父级联动——
-      //   其下有匹配人员则该组织自动保留、否则隐藏，从而「隐藏无匹配人员的部门」
-      if (this.isOrgNode(data)) return this.selectType === "person";
+      const hasPersonCond = !!(
+        text ||
+        classManagerId ||
+        payStructure ||
+        personType ||
+        employeeType
+      );
+      // ===== 分流 A：存在部门筛选 =====
+      if (this._visibleKeySet) {
+        // 不在可见子树范围内 → 一律隐藏（即使人员姓名匹配）
+        if (!this._visibleKeySet.has(this.getUniqueKey(data))) return false;
+        // 组织节点在范围内
+        if (this.isOrgNode(data)) {
+          // 纯部门筛选（无人员条件）：整棵子树含空子部门都展示
+          if (!hasPersonCond) return true;
+          // 叠加人员条件（方案Y）：命中部门自身始终显示（搜索目标根）；
+          // 其余路径链祖先 / 子部门返回 false 交父级联动——子树无匹配人员则隐藏，
+          // 与需求二「隐藏空部门」一致。
+          return !!(
+            this._hitOrgKeySet &&
+            this._hitOrgKeySet.has(this.getUniqueKey(data))
+          );
+        }
+        // 人员节点：在范围内还需叠加人员维度条件（无人员条件则直接显示）
+        return !hasPersonCond || this.matchPersonConditions(data, value);
+      }
+      // ===== 分流 B：无部门筛选，走原人员多维匹配 =====
+      if (!hasPersonCond) return true;
+      // 组织节点：需求二——自身不匹配，返回 false，交给父级联动隐藏空子树
+      if (this.isOrgNode(data)) return false;
+      return this.matchPersonConditions(data, value);
+    },
+
+    /**
+     * 人员节点维度匹配（姓名/工号、排班、计薪、人员类型、人员性质），各条件取交集。
+     * 从 filterNode 抽出复用，供「有/无部门筛选」两条分支共用。
+     */
+    matchPersonConditions(data, value) {
+      const { text, classManagerId, payStructure, personType, employeeType } =
+        value || {};
       const keywords = this.parseKeywords(text);
       const matchText =
         keywords.length === 0 ||
@@ -1370,9 +1598,7 @@ export default {
         (classManagerId === "1" ? !!data.classManagerId : !data.classManagerId);
       const matchPayStructure =
         !payStructure || data.payStructure === payStructure;
-      // 新增：人员类型筛选逻辑
       const matchPersonType = !personType || data.perType === personType;
-      // 新增：人员性质筛选逻辑（natureOfWork 缺失的人员，选中任一性质时都不匹配 → 隐藏）
       const matchEmployeeType =
         !employeeType || data.natureOfWork === employeeType;
       return (
@@ -1597,62 +1823,6 @@ export default {
       );
     },
 
-    /**
-     * ===== 新增（需求 2）=====
-     * 筛选后重算各组织的禁用状态：组织子树内无符合当前筛选条件的人员时，
-     * 该组织节点禁用、不可勾选；有匹配人员则恢复可选。
-     *
-     * 仅选人员模式生效。清空筛选时所有人员命中，组织自动全部恢复可选。
-     *
-     * 注意：
-     *   - 不移除已勾选人员（即便其所属组织被禁），仅控制组织复选框的可勾选状态
-     *   - edit-disabled 业务锁定项（disabledIdSet）保持锁定，不被筛选逻辑覆盖
-     *   - treeData 数组被 Object.freeze，但节点对象未冻结，$set 修改 disabled 正常生效
-     */
-    updateOrgDisabledByFilter() {
-      if (this.selectType !== "person") return;
-      // 当前筛选条件下匹配的人员唯一键集合（无筛选时为全部人员）
-      const matched = this.getFilteredVisiblePersons();
-      const matchedIdSet = new Set(matched.map((p) => this.getUniqueKey(p)));
-      // 自底向上遍历，逐个 org 设置禁用状态
-      this.treeData.forEach((node) =>
-        this.computeOrgMatchAndDisable(node, matchedIdSet)
-      );
-    },
-
-    /**
-     * ===== 新增（需求 2）=====
-     * 递归计算节点子树内是否含匹配人员，并就地设置 org 节点的 disabled。
-     *
-     * @param {Object} node 当前节点
-     * @param {Set<string>} matchedIdSet 当前筛选下匹配的人员 ID 集合
-     * @returns {boolean} 该节点（子树）是否含匹配人员
-     */
-    computeOrgMatchAndDisable(node, matchedIdSet) {
-      // person 节点：是否命中当前筛选，作为父 org 是否有匹配人员的依据（不改 person 自身 disabled）
-      if (node.type === "person") {
-        return matchedIdSet.has(this.getUniqueKey(node));
-      }
-      // org 节点：必须递归所有子节点（不短路），确保每个子 org 的 disabled 都被设置
-      let hasMatch = false;
-      if (node.children) {
-        for (const child of node.children) {
-          if (this.computeOrgMatchAndDisable(child, matchedIdSet))
-            hasMatch = true;
-        }
-      }
-      // 子树内无匹配人员 → 禁用；有则可选
-      const shouldDisable = !hasMatch;
-      // 业务锁定项保持锁定，不被覆盖；其余节点差异判断后再 $set，避免无谓响应式触发
-      if (
-        !this.disabledIdSet.has(this.getUniqueKey(node)) &&
-        node.disabled !== shouldDisable
-      ) {
-        this.$set(node, "disabled", shouldDisable);
-      }
-      return hasMatch;
-    },
-
     /** 获取当前筛选条件下可见的人员（用于一键全选） */
     getFilteredVisiblePersons() {
       // ===== 修改（性能优化 方案 1）=====
@@ -1664,6 +1834,14 @@ export default {
         : this.flattenPersons(this.treeData);
       const keywords = this.parseKeywords(this.searchText);
       return allPersons.filter((p) => {
+        // ===== 需求一：部门筛选叠加 =====
+        // 存在部门筛选时，只保留落在命中部门可见子树内的人员（与左侧树显隐一致），
+        // 避免「全选」选到被部门筛选隐藏的人员。
+        if (
+          this._visibleKeySet &&
+          !this._visibleKeySet.has(this.getUniqueKey(p))
+        )
+          return false;
         const matchText =
           keywords.length === 0 ||
           keywords.some(
@@ -1983,6 +2161,22 @@ export default {
   flex: 1;
   overflow-y: auto;
   padding: 0 4px;
+  // ===== 需求一：命中部门整名高亮 =====
+  // 节点 label 由 scoped slot 在 vue-easy-tree 子组件内渲染，用 ::v-deep 穿透 scoped 作用域。
+  // 自定义 label 取代了库默认 .el-tree-node__label，需自行补齐超长省略，避免长部门名撑破行。
+  // label 处于 .el-tree-node__content 这个 flex 容器内，作为 flex item 需 min-width:0 才能收缩触发省略号。
+  ::v-deep .st-node-label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 14px;
+  }
+  ::v-deep .st-hl {
+    color: #e9132b;
+    font-weight: 600;
+  }
 }
 .selected-list {
   flex: 1;

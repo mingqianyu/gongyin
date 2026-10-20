@@ -416,6 +416,37 @@ export default {
           @confirm="items => demo9.result = items"
         />
       </div>
+
+      <!-- 示例 10：以 id 作为唯一标识 useIdAsKey -->
+      <div class="example">
+        <h3 class="sub-title">示例 10：以 id 作为唯一标识 (useIdAsKey)</h3>
+        <p class="hint">
+          默认 <code>false</code> 时组件以 <code>superIdAndUserId</code> 作为唯一标识；
+          传 <code>:use-id-as-key="true"</code> 后改为以 <code>id</code> 作为唯一标识。
+          适用于<strong>后端未存储 superIdAndUserId</strong>、编辑时只回传 <code>{ id, copId, name, type }</code> 的场景——
+          此时预填数据与树节点的键体系一致，已选人员/部门才能正确复现。
+          前提：<code>id</code> 在整棵树内（人员 + 部门）唯一。
+        </p>
+        <el-button
+          type="success"
+          size="small"
+          @click="demo10.visible = true"
+        >打开「id 作为唯一标识」</el-button>
+        <pre class="code-block">{{ demo10.code }}</pre>
+        <ResultArea
+          :result="demo10.result"
+          title="示例 10 选中结果"
+        />
+        <SelectTreePanel
+          :visible.sync="demo10.visible"
+          select-type="person"
+          edit-mode="edit"
+          :use-id-as-key="true"
+          :initial-data="demo10.initialData"
+          :fetch-api="fetchPersonTree"
+          @confirm="items => demo10.result = items"
+        />
+      </div>
     </section>
   </div>
 </template>
@@ -537,6 +568,7 @@ export default {
         { name: 'showPayStructure', type: 'Boolean', default: 'true', desc: '是否显示「计薪方式」筛选项，false 时另两项等分整行' },
         { name: 'filterLayout', type: 'String', default: "'name, personType, classManagerId, payStructure'", desc: "左侧筛选布局，逗号分隔按顺序渲染；可选 key：name(搜索)/personType(人员类型)/classManagerId(排班)/payStructure(计薪)" },
         { name: 'rightFilter', type: 'Boolean', default: 'false', desc: '是否显示右侧「已选人员」筛选框，默认不展示；开启后可按姓名/工号、排班状态、计薪方式三条件筛选已选人员，并支持只清空符合筛选条件的人员' },
+        { name: 'useIdAsKey', type: 'Boolean', default: 'false', desc: "唯一标识字段：false 用 superIdAndUserId（默认）| true 用 id。后端未存储 superIdAndUserId、编辑只回传 { id, copId, name, type } 时需传 true，否则已选项无法复现；前提是 id 在整棵树内唯一" },
         { name: 'virtualScrollThreshold', type: 'Number', default: '100', desc: '已选列表虚拟滚动阈值，person 模式且 >= 此值时启用' },
         { name: 'asyncThreshold', type: 'Number', default: '50', desc: '全选/清空异步阈值，>= 此值时走 loading 遮罩异步路径' },
         { name: 'selectAllLimit', type: 'Number', default: '1000', desc: '一键全选人数上限，超过提示不执行' },
@@ -704,6 +736,24 @@ export default {
   :visible.sync="showDialog"
   select-type="person"
   :right-filter="true"
+  :fetch-api="fetchPersonTree"
+  @confirm="items => result = items"
+/>`
+      },
+      demo10: {
+        visible: false,
+        result: [],
+        // 模拟后端实际返回：只存了 id / copId / name / type，没有 superIdAndUserId
+        initialData: [
+          { id: 'p_001', copId: 'p_001', name: '张三', type: 'person' },
+          { id: 'p_006', copId: 'p_006', name: '周八', type: 'person' }
+        ],
+        code: `<SelectTreePanel
+  :visible.sync="showDialog"
+  select-type="person"
+  edit-mode="edit"
+  :use-id-as-key="true"
+  :initial-data="existingData"
   :fetch-api="fetchPersonTree"
   @confirm="items => result = items"
 />`

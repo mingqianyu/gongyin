@@ -31,6 +31,7 @@
         :show-pay-structure="showPayStructure"
         :filter-layout="filterLayout"
         :right-filter="rightFilter"
+        :use-id-as-key="useIdAsKey"
         @change="handleChange"
       />
       <div
@@ -71,6 +72,7 @@
       :show-pay-structure="showPayStructure"
       :filter-layout="filterLayout"
       :right-filter="rightFilter"
+      :use-id-as-key="useIdAsKey"
       @change="handleChange"
     />
   </div>
@@ -122,6 +124,12 @@ export default {
     filterLayout: { type: String, default: 'name, personType, classManagerId, payStructure' },
     // 是否显示右侧「已选人员」筛选框（透传给 PanelBody）。默认 false 不展示。
     rightFilter: { type: Boolean, default: false },
+    // ===== 新增：唯一标识字段配置 =====
+    // false（默认）：以 superIdAndUserId 作为唯一标识，保持原有逻辑不变。
+    // true：以 id 作为唯一标识。适用于后端未存储 superIdAndUserId、编辑时只回传
+    //      { id, copId, name, type } 的场景，否则预填数据无法在树中定位、编辑态无法复现。
+    // 前提：后端返回的 id 在整棵树内（人员 + 部门）唯一。
+    useIdAsKey: { type: Boolean, default: false },
     // 自定义左下角校验错误文案。有值时优先展示；为空时按 selectType 自动生成默认文案
     errorText: { type: String, default: '' }
   },

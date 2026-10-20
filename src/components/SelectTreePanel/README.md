@@ -73,6 +73,31 @@ export default {
 | validateApi | Function | `null` | 保存前校验函数 `(items) => Promise<boolean>` |
 | maxCount | Number | `0` | 最大可选数量，0 不限制 |
 | filters | Array | `[]` | 左侧筛选项配置（预留扩展） |
+| useIdAsKey | Boolean | `false` | 唯一标识字段：`false` 用 `superIdAndUserId`（默认）；`true` 用 `id`（详见下方 useIdAsKey 详解） |
+
+### useIdAsKey 详解
+
+组件内部所有唯一性判断（`node-key`、去重、`_nodeMap` 查找、禁用集合）默认统一走 `superIdAndUserId`。
+
+当后端**未存储 `superIdAndUserId`**、编辑时只回传 `{ id, copId, name, type }` 时，
+预填数据的键与树节点键不一致，会导致**已选人员和部门无法复现**（勾选不上、禁用失效）。
+此时传 `:use-id-as-key="true"`，组件改以 `id` 作为唯一标识，预填即可正常复现。
+
+```vue
+<!-- savedList = [{ id, copId, name, type }, ...] -->
+<SelectTreePanel
+  :visible.sync="showDialog"
+  select-type="person"
+  edit-mode="edit"
+  :use-id-as-key="true"
+  :initial-data="savedList"
+  :fetch-api="fetchPersonTree"
+  @confirm="handleConfirm"
+/>
+```
+
+> **前提**：`id` 必须在整棵树内（人员 + 部门）唯一，否则会出现选不中或误选。
+> 不传该配置时行为与改动前完全一致。
 
 ### editMode 详解
 

@@ -25,6 +25,111 @@
 
 ---
 
+## 零、新增需求：以 `id` 作为唯一标识（`useIdAsKey`）
+
+> **背景**：实际使用中，前端选中的人员/部门传给后端后，后端**没有存储 `superIdAndUserId` 字段**，
+> 编辑时只回传 `{ id, copId, name, type }`。
+> 而组件原本全链路以 `superIdAndUserId` 作为唯一键，导致：
+> - `getUniqueKey(initialData)` 退化为 `id`（如 `"p_001"`）
+> - 树节点来自接口、`node-key` 值为 `"root_001dept_techp_001"`
+> - `setChecked("p_001", true)` 在树内查不到 → **已选人员和部门无法复现**
+> - `edit-disabled` 的锁定集合同样匹配不上
+> - 已选列表 `:key="item.superIdAndUserId"` 为 `undefined`，触发 Vue 重复 key 警告
+
+### 0.1 配置项
+
+| 参数 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `useIdAsKey` | Boolean | `false` | `false`：以 `superIdAndUserId` 作为唯一标识（原有逻辑，零影响）<br>`true`：以 `id` 作为唯一标识 |
+
+> **前提**：`id` 在整棵树内（人员 + 部门）唯一。后端已确认唯一，故不做 id 撞号的兼容处理。
+
+### 0.2 `index.vue` 改动
+
+1. `props` 新增：
+
+```javascript
+// false（默认）：以 superIdAndUserId 作为唯一标识，保持原有逻辑不变。
+// true：以 id 作为唯一标识。适用于后端未存储 superIdAndUserId、编辑时只回传
+//      { id, copId, name, type } 的场景，否则预填数据无法在树中定位、编辑态无法复现。
+// 前提：后端返回的 id 在整棵树内（人员 + 部门）唯一。
+useIdAsKey: { type: Boolean, default: false }
+```
+
+2. 两处 `<PanelBody>`（Dialog 外壳 + 嵌入式）均透传 `:use-id-as-key="useIdAsKey"`。
+
+### 0.3 `PanelBody.vue` 改动
+
+**① `props` 新增 `useIdAsKey`（同上）**
+
+**② 新增 `computed.uniqueKeyField`**
+
+供 `vue-easy-tree` 的 `node-key` 使用，必须与 `getUniqueKey` 口径一致：
+
+```javascript
+uniqueKeyField() {
+  return this.useIdAsKey ? 'id' : 'superIdAndUserId'
+}
+```
+
+**③ 模板改动（3 处）**
+
+| 位置 | 改动前 | 改动后 |
+|---|---|---|
+| 树 | `node-key="superIdAndUserId"` | `:node-key="uniqueKeyField"` |
+| 已选列表（虚拟滚动） | `:key="item.superIdAndUserId"` | `:key="getUniqueKey(item)"` |
+| 已选列表（普通） | `:key="item.superIdAndUserId"` | `:key="getUniqueKey(item)"` |
+
+**④ `getUniqueKey` 按配置分支**
+
+```javascript
+getUniqueKey(item) {
+  if (this.useIdAsKey) return item.id
+  return item.superIdAndUserId || item.id
+}
+```
+
+**⑤ `normalizeUniqueKey` 在 id 模式下跳过**
+
+```javascript
+normalizeUniqueKey(nodes) {
+  // useIdAsKey 模式下直接以 id 作键，无需注入 superIdAndUserId，
+  // 也就不必依赖「后端保证 superIdAndUserId 必返回」这一前提。
+  if (this.useIdAsKey || !nodes) return
+  // ...原逻辑
+}
+```
+
+**⑥ 其余链路零改动、自动生效**
+
+以下方法本来就统一走 `getUniqueKey`，无需逐处修改：
+
+`initPanel`（disabledIdSet）、`initPreselectedItems`、`getDefaultExpandedKeys`（expandedKeys）、
+`buildNodeMap` / `findNodeById` / `_nodeMap`、`markDisabledNodes`、`handleOrgCheck`、
+`removePersonFromSelected`、`handlePersonCheck`、`doSelectAll`、`handleClear`、`syncTreeCheckedKeys`。
+
+**⑦ `confirm` 返回结构**
+
+id 模式下若节点本身没有 `superIdAndUserId`，返回项中该字段为 `undefined`（保留字段、不做裁剪）。
+后端不存该字段，故对外无影响。
+
+### 0.4 示例页与文档
+
+- `select-tree-demo/index.vue` 新增 **示例 10：以 id 作为唯一标识 (useIdAsKey)**，
+  预填数据为后端实际格式 `{ id, copId, name, type }`，用于验证编辑态复现。
+- 组件参数表 `propsTable` 增加 `useIdAsKey` 行。
+
+### 0.5 测试要点
+
+- [ ] 不传 / 传 `false`：原有选人员、选组织、编辑复现行为与改动前完全一致
+- [ ] 传 `true` + `initialData` 只含 `{ id, copId, name, type }`：已选人员和部门正确复现并勾选
+- [ ] 传 `true` + `edit-disabled`：预填项在树中被禁用、右侧不可删除
+- [ ] 传 `true` + `selectType="org"`：部门预填复现，下级禁用逻辑正常
+- [ ] 传 `true` 时控制台无 Vue duplicate key 警告
+- [ ] 传 `true` 时全选 / 清空 / 单项删除 / 右侧筛选后清空均正常
+
+---
+
 ## 一、`PanelBody.vue` — `data()` 新增字段
 
 将原来的单个 `rightSearchKeyword` 扩展为三个独立字段（**不复用左侧 `filterClassManagerId` / `filterPayStructure`**，避免左右串扰）：

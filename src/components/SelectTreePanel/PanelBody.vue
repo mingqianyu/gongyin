@@ -147,7 +147,7 @@
           ref="tree"
           :data="treeData"
           show-checkbox
-          node-key="superIdAndUserId"
+          :node-key="uniqueKeyField"
           :check-strictly="isOrgSelectMode"
           :default-expanded-keys="expandedKeys"
           :props="treeProps"
@@ -256,7 +256,7 @@
           >
             <div
               v-for="item in visibleItems"
-              :key="item.superIdAndUserId"
+              :key="getUniqueKey(item)"
               class="selected-item"
             >
               <div v-if="selectType === 'person'" class="avatar">
@@ -274,7 +274,7 @@
         <template v-else>
           <div
             v-for="item in filteredSelectedItems"
-            :key="item.superIdAndUserId"
+            :key="getUniqueKey(item)"
             class="selected-item"
           >
             <div v-if="selectType === 'person'" class="avatar">
@@ -375,6 +375,12 @@ export default {
     // < 阈值仍走原 v-for 全量渲染（小数据量下虚拟滚动反而是负担）
     // 默认 100：经验值，100 张卡片以下原生渲染足够流畅
     virtualScrollThreshold: { type: Number, default: 100 },
+    // ===== 新增：唯一标识字段配置 =====
+    // false（默认）：以 superIdAndUserId 作为唯一标识，保持原有逻辑不变。
+    // true：以 id 作为唯一标识。适用于后端未存储 superIdAndUserId、编辑时只回传
+    //      { id, copId, name, type } 的场景，否则预填数据无法在树中定位、编辑态无法复现。
+    // 前提：后端返回的 id 在整棵树内（人员 + 部门）唯一。
+    useIdAsKey: { type: Boolean, default: false },
   },
   data() {
     return {
@@ -463,6 +469,12 @@ export default {
         .split(/[,，]/)
         .map((s) => s.trim())
         .filter((key) => VALID_KEYS.includes(key));
+    },
+    // ===== 新增：唯一标识字段名（供 vue-easy-tree 的 node-key 使用）=====
+    // useIdAsKey=true 时用 id，否则维持 superIdAndUserId。
+    // 必须与 getUniqueKey 的取值口径保持一致，否则树内部 IDs 与组件的唯一键体系会错位。
+    uniqueKeyField() {
+      return this.useIdAsKey ? "id" : "superIdAndUserId";
     },
     // ===== 新增：右侧是否存在任一筛选条件（供清空逻辑 / 按钮文案共用） =====
     hasRightFilter() {
@@ -851,7 +863,9 @@ export default {
      * 前提依赖：后端保证 superIdAndUserId 必返回。
      */
     normalizeUniqueKey(nodes) {
-      if (!nodes) return;
+      // useIdAsKey 模式下直接以 id 作键，无需注入 superIdAndUserId，
+      // 也就不必依赖「后端保证 superIdAndUserId 必返回」这一前提。
+      if (this.useIdAsKey || !nodes) return;
       for (const node of nodes) {
         if (!node.superIdAndUserId) node.superIdAndUserId = node.id;
         if (node.children) this.normalizeUniqueKey(node.children);
@@ -859,11 +873,14 @@ export default {
     },
 
     /**
-     * 获取节点/已选项的唯一键：优先 superIdAndUserId，缺失时用 id 兜底。
+     * 获取节点/已选项的唯一键。
+     * - useIdAsKey=true：直接取 id（后端只回传 id/copId/name/type 时，预填数据与树节点才能对齐）
+     * - 默认：优先 superIdAndUserId，缺失时用 id 兜底。
      * 树内节点经 normalizeUniqueKey 归一化后必有 superIdAndUserId，
      * 此处兜底仅服务于旧数据格式的 initialData（编辑模式预填/锁定）。
      */
     getUniqueKey(item) {
+      if (this.useIdAsKey) return item.id;
       return item.superIdAndUserId || item.id;
     },
 

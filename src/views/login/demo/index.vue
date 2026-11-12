@@ -171,6 +171,67 @@
 <script>
 import SelectTreePanel from '@/components/SelectTreePanel/index.vue'
 import PersonOrgSelect from '@/components/PersonOrgSelect/index.vue'
+import mockTreeData5000 from '@/components/SelectTreePanel/mock5000.json'
+
+// 大数据量编辑回显：mock5000 树中全部人员（首次使用时扁平化一次并缓存）
+let bigPersonCache = null
+
+// 获取 mock5000 中全部人员节点（只读，勿修改）
+function getAllMockPersons() {
+  if (!bigPersonCache) {
+    bigPersonCache = []
+    const walk = nodes => nodes.forEach(node => {
+      if (node.type === 'person') bigPersonCache.push(node)
+      if (node.children) walk(node.children)
+    })
+    walk(mockTreeData5000)
+  }
+  return bigPersonCache
+}
+
+// 树人员节点 → 已选项（字段格式与组件 confirm 返回值一致）
+function toSelectedItem(node) {
+  return {
+    id: node.id,
+    copId: node.copId,
+    name: node.name,
+    type: 'person',
+    superId: node.superId,
+    superIdAndUserId: node.superIdAndUserId,
+    jobNo: node.jobNo,
+    classManagerId: node.classManagerId,
+    payStructure: node.payStructure
+  }
+}
+
+/**
+ * 构造大数据量编辑预填数据：取 mock5000 树中前 count 名人员
+ * @param {number} count 预填人数
+ * @returns {Array}
+ */
+function buildBigInitial(count) {
+  return getAllMockPersons().slice(0, count).map(toSelectedItem)
+}
+
+// 单部门场景：前 count 名人员全部挂到同一个部门下（模拟门店/车间一个部门几千人）
+function buildFlatPersons(count) {
+  return getAllMockPersons().slice(0, count).map(node => ({
+    ...node,
+    superId: 'dept_flat',
+    superIdAndUserId: 'root_flatdept_flat' + node.id
+  }))
+}
+
+// 单部门场景的树数据（每次返回新对象，组件内部会 freeze / 补字段）
+function buildFlatTree(count) {
+  return [{
+    copId: 'root_flat', id: 'root_flat', name: '总公司', superId: '', superIdAndUserId: 'root_flat', type: 'org',
+    children: [{
+      copId: 'dept_flat', id: 'dept_flat', name: `大部门（${count} 人）`, superId: 'root_flat',
+      superIdAndUserId: 'root_flatdept_flat', type: 'org', children: buildFlatPersons(count)
+    }]
+  }]
+}
 
 // 人员编辑模式的预填数据（id 需为树中真实存在的人员节点）
 const PERSON_INITIAL = [
@@ -346,6 +407,54 @@ export default {
               validate: true
             }
           ]
+        },
+        {
+          title: '六、大数据量编辑回显（问题复现）',
+          desc: '模拟「已选 5000+ 人后再次编辑」：取 mock5000 树中前 N 名人员作为 initialData（格式同 confirm 返回值）。1000 人为对照组，5000 / 10000 人用于复现弹窗卡死。',
+          cases: [
+            {
+              title: '编辑回显 1000 人（对照）',
+              desc: 'edit 模式预填 1000 人，用于和 5000+ 对比耗时。',
+              code: 'edit-mode="edit"\n:initial-data="前 1000 人"',
+              props: { selectType: 'person', editMode: 'edit' },
+              bigInitial: 1000
+            },
+            {
+              title: '编辑回显 5000 人',
+              desc: 'edit 模式预填 5000 人，复现弹窗卡死 / 渲染失败。',
+              code: 'edit-mode="edit"\n:initial-data="前 5000 人"',
+              props: { selectType: 'person', editMode: 'edit' },
+              bigInitial: 5000
+            },
+            {
+              title: '编辑回显 5000 人（禁用）',
+              desc: 'edit-disabled 模式预填 5000 人，额外走整树 markDisabledNodes。',
+              code: 'edit-mode="edit-disabled"\n:initial-data="前 5000 人"',
+              props: { selectType: 'person', editMode: 'edit-disabled' },
+              bigInitial: 5000
+            },
+            {
+              title: '编辑回显 10000 人',
+              desc: 'edit 模式预填 10000 人，极端数据量。',
+              code: 'edit-mode="edit"\n:initial-data="前 10000 人"',
+              props: { selectType: 'person', editMode: 'edit' },
+              bigInitial: 10000
+            },
+            {
+              title: '单部门 5000 人编辑回显',
+              desc: '同一部门下直挂 5000 人并全部预填（门店/车间常见），父节点勾选态重算为 O(M²)，卡顿最明显。',
+              code: ':fetch-api="单部门树"\n:initial-data="5000 人"',
+              props: { selectType: 'person', editMode: 'edit' },
+              flatCount: 5000
+            },
+            {
+              title: '单部门 10000 人编辑回显',
+              desc: '同一部门下直挂 10000 人并全部预填，极端场景（预计卡死数十秒）。',
+              code: ':fetch-api="单部门树"\n:initial-data="10000 人"',
+              props: { selectType: 'person', editMode: 'edit' },
+              flatCount: 10000
+            }
+          ]
         }
       ]
     }
@@ -385,6 +494,11 @@ export default {
     openDemo(item) {
       const props = { ...item.props }
       if (item.initial === 'person') props.initialData = PERSON_INITIAL
+      if (item.bigInitial) props.initialData = buildBigInitial(item.bigInitial)
+      if (item.flatCount) {
+        props.fetchApi = () => Promise.resolve(buildFlatTree(item.flatCount))
+        props.initialData = buildFlatPersons(item.flatCount).map(toSelectedItem)
+      }
       if (item.validate) props.validateApi = this.mockValidate
       if (item.download) props.downloadApi = this.mockDownload
       this.dialogConfig = props

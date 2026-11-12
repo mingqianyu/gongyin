@@ -766,7 +766,11 @@ export default {
         this.buildNodeMap(this.treeData);
         // 注：treeData 的 Object.freeze 已提前到「赋值前」执行（见上方方案 A1），此处不再重复冻结。
         if (this.initialData.length > 0 && this.editMode !== "add") {
-          this.initPreselectedItems();
+          // ===== 修改（方案 C - 预填期间保持 loading）=====
+          // 旧实现不 await：finally 先把 loading 置 false，预填勾选随后在 $nextTick 里执行，
+          // 大数据量时卡顿期间既无遮罩、弹窗也画不出来，表现为「渲染失败」。
+          // 现在等预填勾选完成后再关闭 loading，遮罩覆盖整个初始化过程。
+          await this.initPreselectedItems();
         }
       } finally {
         this.loading = false;
@@ -926,38 +930,100 @@ export default {
      * - edit 模式：预填到右侧，可自由删除
      * - edit-disabled 模式：预填且左侧节点禁用，右侧不可删除
      *
-     * 必须 $nextTick：tree 渲染未完成时 setCheckedKeys 会无效（vue-easy-tree 内部节点 map 还没建好）
+     * 必须 $nextTick：tree 渲染未完成时 setChecked 会无效（vue-easy-tree 内部节点 map 还没建好）
+     * 返回 Promise（勾选完成后 resolve），供 loadData await 以保持 loading 覆盖整个预填过程（方案 C）
      */
-    initPreselectedItems() {
+    async initPreselectedItems() {
       const disabled = this.editMode === "edit-disabled";
       const storeData = this.initialData.map((item) => ({ ...item, disabled }));
       this.selectedItems = storeData;
-      this.$nextTick(() => {
-        // ===== 性能优化（方案 B - 预填卡死治本）=====
-        // 旧实现用 setCheckedKeys(ids)：其内部 _setCheckedKeys 会对「整树每个节点」做勾选态
-        // 重建 + 父子联动（check-strictly=false 时尤甚），万级树即便只预填 1 条也要全树遍历，故卡死。
-        // 改为逐个 setChecked(id, true)：store.setChecked 先 getNode(id)（nodesMap O(1) 命中），
-        // 再对该节点单点勾选。预填条数通常很少（O(预填数) ≪ 整树），与 reset/doClear/doSelectAll
-        // 已有的 setChecked/setCheckedAll 优化思路一致，彻底避开 setCheckedKeys 的全树重建。
-        storeData.forEach((item) =>
-          this.$refs.tree.setChecked(this.getUniqueKey(item), true)
-        );
-        // ===== 新增（personOrg 模式）：预填组织后禁用其下级，与手动勾选行为一致 =====
-        // 仅对 personOrg 生效，不改动 org 现状（避免影响已上线行为）。
-        if (this.selectType === "personOrg") {
-          storeData.forEach((item) => {
-            const node = this.findNodeById(
-              this.treeData,
-              this.getUniqueKey(item)
-            );
-            if (node) this.disableDescendants(node);
-          });
+      this.emitChange();
+      await this.$nextTick();
+      // ===== 性能优化（方案 A - 大数据量预填卡死治本）=====
+      // 上一版逐个 setChecked(id, true)：每勾一个人，vue-easy-tree 都会 reInitChecked(父部门)，
+      // 其 getChildState 遍历父部门全部直属子节点 → 单部门 M 人全部预填时 O(M²)，
+      // 实测单部门 1 万人主线程卡 10s+（云桌面数十秒）。
+      // 改为 batchSetLeafChecked：叶子直接置勾选态，受影响的祖先每个只重算一次，整体 ≈ O(N)。
+      this.batchSetLeafChecked(
+        storeData.map((item) => this.getUniqueKey(item)),
+        true
+      );
+      // ===== 新增（personOrg 模式）：预填组织后禁用其下级，与手动勾选行为一致 =====
+      // 仅对 personOrg 生效，不改动 org 现状（避免影响已上线行为）。
+      if (this.selectType === "personOrg") {
+        storeData.forEach((item) => {
+          const node = this.findNodeById(this.treeData, this.getUniqueKey(item));
+          if (node) this.disableDescendants(node);
+        });
+      }
+      if (disabled) {
+        this.markDisabledNodes(this.treeData, this.disabledIdSet);
+      }
+    },
+
+    /**
+     * ===== 新增（方案 A/B - 批量设置勾选态，治理逐个 setChecked 的 O(M²)）=====
+     * 与逐个 tree.setChecked(key, checked) 结果一致，但复杂度从 O(M × 兄弟数) 降为 ≈ O(N)：
+     *   1. 叶子节点（人员）：直接置 checked / indeterminate（与 Node.setChecked 对叶子的效果相同），
+     *      并收集其全部祖先（level > 0，与 reInitChecked 的回溯范围一致）
+     *   2. 祖先按 level 从深到浅，各自只按子节点状态重算一次（口径同 vue-easy-tree 的 reInitChecked）
+     *   3. 非叶子节点（数量极少）仍走原 tree.setChecked，保证语义不变；
+     *      其结果依赖当前子节点状态，故调用前先把已累积的祖先重算刷新，保持与逐个调用的顺序语义一致
+     * check-strictly（org / personOrg 模式）下父子不联动，直接置勾选态即可，无需回溯祖先。
+     *
+     * @param {Array<string>} keys 节点唯一键（node-key 体系）
+     * @param {boolean} checked 目标勾选态
+     */
+    batchSetLeafChecked(keys, checked) {
+      const tree = this.$refs.tree;
+      if (!tree || !keys.length) return;
+      const checkStrictly = tree.store.checkStrictly;
+      const ancestors = new Set(); // 待重算的祖先节点（Set 去重，每个只重算一次）
+      // 自底向上重算：子部门先算完，父部门再读取其最新状态
+      const flushAncestors = () => {
+        Array.from(ancestors)
+          .sort((a, b) => b.level - a.level)
+          .forEach((node) => this.recalcNodeCheckState(node));
+        ancestors.clear();
+      };
+      keys.forEach((key) => {
+        const node = tree.getNode(key);
+        if (!node) return;
+        if (!checkStrictly && !node.isLeaf) {
+          flushAncestors();
+          tree.setChecked(key, checked);
+          return;
         }
-        if (disabled) {
-          this.markDisabledNodes(this.treeData, this.disabledIdSet);
+        node.indeterminate = false;
+        node.checked = checked;
+        if (checkStrictly) return;
+        let parent = node.parent;
+        while (parent && parent.level > 0) {
+          ancestors.add(parent);
+          parent = parent.parent;
         }
       });
-      this.emitChange();
+      flushAncestors();
+    },
+
+    /**
+     * 按子节点状态重算单个节点的勾选/半选态（与 vue-easy-tree 内部 reInitChecked 判定一致，但不向上回溯）
+     * - 子节点全勾选：勾选
+     * - 部分勾选（含子节点半选）：半选
+     * - 全未勾选：未勾选
+     */
+    recalcNodeCheckState(node) {
+      const childNodes = node.childNodes;
+      if (!childNodes.length) return;
+      let all = true;
+      let none = true;
+      for (let i = 0; i < childNodes.length; i++) {
+        const child = childNodes[i];
+        if (child.checked !== true || child.indeterminate) all = false;
+        if (child.checked !== false || child.indeterminate) none = false;
+      }
+      node.checked = all;
+      node.indeterminate = !all && !none;
     },
 
     /**
@@ -1235,9 +1301,10 @@ export default {
 
       // ===== 关键提速：不再 setCheckedKeys 全量回设 =====
       // 无筛选：树勾选态已正确，零回设（秒级）。
-      // 有筛选：只把被剔除的少量节点取消勾选（组织随之自动变半选），O(剔除数)。
+      // 有筛选：只把被剔除的节点取消勾选（组织随之自动变半选）。
+      // 方案 B：剔除数可能上千，批量处理避免逐个 setChecked 的 O(M²)
       if (excludedIds.length) {
-        excludedIds.forEach((id) => this.$refs.tree.setChecked(id, false));
+        this.batchSetLeafChecked(excludedIds, false);
       }
     },
 
@@ -1349,9 +1416,11 @@ export default {
       );
       const applyChecked = () => {
         if (hasFilter) {
-          // 有筛选：仅勾本次新增的命中人员（数量小）
-          additions.forEach((item) =>
-            this.$refs.tree.setChecked(this.getUniqueKey(item), true)
+          // 有筛选：仅勾本次新增的命中人员。
+          // 方案 B：命中数可能上千（如按排班状态筛选），批量处理避免 O(M²)
+          this.batchSetLeafChecked(
+            additions.map((item) => this.getUniqueKey(item)),
+            true
           );
         } else {
           // 无筛选：一次性全勾，O(N) 无回溯
@@ -1669,16 +1738,16 @@ export default {
       // ===== 右侧存在任一筛选条件时，只清空筛选结果 =====
       if (this.hasRightFilter) {
         // 有筛选：只清空筛选后（filteredSelectedItems）的数据
+        // 方案 B：用 Set 判断（原 Array.includes 为 O(M²)），树勾选批量取消
         const idsToRemove = this.filteredSelectedItems.map((item) =>
           this.getUniqueKey(item)
         );
+        const removeIdSet = new Set(idsToRemove);
         this.selectedItems = this.selectedItems.filter(
-          (item) => !idsToRemove.includes(this.getUniqueKey(item))
+          (item) => !removeIdSet.has(this.getUniqueKey(item))
         );
         // 取消树的勾选状态
-        idsToRemove.forEach((uniqueKey) => {
-          this.$refs.tree.setChecked(uniqueKey, false);
-        });
+        this.batchSetLeafChecked(idsToRemove, false);
         // 选组织模式：恢复被移除组织的下级可选
         if (this.selectType === "org") {
           idsToRemove.forEach((uniqueKey) => {
@@ -1734,9 +1803,11 @@ export default {
       const resetTree = () => {
         // 方案甲：一次性全清（O(N)，无回溯），彻底消除逐个 setChecked 的 O(M²)
         this.$refs.tree.setCheckedAll(false);
-        // setCheckedAll 不区分 disabled，会把锁定项也清掉，故把锁定项补勾回来（数量极少）
-        disabledItems.forEach((item) =>
-          this.$refs.tree.setChecked(this.getUniqueKey(item), true)
+        // setCheckedAll 不区分 disabled，会把锁定项也清掉，故把锁定项补勾回来。
+        // 方案 B：edit-disabled 大数据量预填时锁定项可达数千，批量处理避免 O(M²)
+        this.batchSetLeafChecked(
+          disabledItems.map((item) => this.getUniqueKey(item)),
+          true
         );
         // org / personOrg：恢复组织可选（personOrg 下 enableAllNodes 会跳过人员，人员保持禁用）
         if (this.isOrgSelectMode) this.enableAllNodes(this.treeData);

@@ -86,6 +86,10 @@ export default {
     fetchApi: { type: Function, default: null },
     // 最大可选数量，0 不限制（透传给 SelectTreePanel）
     maxCount: { type: Number, default: 0 },
+    // 人员模式左侧筛选项布局（为空时用内置默认）
+    personFilterLayout: { type: String, default: '' },
+    // 部门模式左侧筛选项布局（为空时用内置默认）
+    orgFilterLayout: { type: String, default: '' },
   },
   data() {
     return {
@@ -106,13 +110,12 @@ export default {
         ? this.personSelected
         : this.orgSelected;
     },
-    // 左侧筛选项布局：两种模式均在首位展示「部门名称」筛选框（orgName），便于按部门定位；
-    // 部门模式(personOrg) 用「部门名称 + 名称 + 人员类型 + 人员性质」，不含排班状态/计薪方式；
-    // 人员模式用「部门名称 + 名称 + 人员类型 + 排班状态 + 计薪方式」
+    // 左侧筛选项布局：优先使用外部传入的 prop，未传时使用内置默认
     panelFilterLayout() {
-      return this.selectType === "personOrg"
-        ? "orgName, name, personType, employeeType"
-        : "orgName, name, personType, classManagerId, payStructure";
+      if (this.selectType === 'personOrg') {
+        return this.orgFilterLayout || 'orgName, name, personType, employeeType'
+      }
+      return this.personFilterLayout || 'orgName, name, personType, classManagerId, payStructure'
     },
   },
   watch: {

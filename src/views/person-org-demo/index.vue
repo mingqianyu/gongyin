@@ -23,21 +23,99 @@
       title="选择人员/部门"
       @confirm="handleConfirm"
     />
+
+    <!-- ============ PersonOrgFieldSelect 演示（三 Tab，含按字段选择）============ -->
+    <h2 class="demo-title">PersonOrgFieldSelect 人员/部门/字段三选组件演示</h2>
+
+    <div>
+      <el-button
+        type="primary"
+        @click="openFieldAdd"
+      >新增选择</el-button>
+      <el-button @click="openFieldEdit">编辑（含预填）</el-button>
+    </div>
+
+    <!-- 结果展示 -->
+    <div class="result">
+      <p>已选部门（{{ fieldResult.orgs.length }}）：{{ fieldResult.orgs.map(i => i.name).join('、') || '无' }}</p>
+      <p>已选人员（{{ fieldResult.persons.length }}）：{{ fieldResult.persons.map(i => i.name).join('、') || '无' }}</p>
+      <p>已选字段（{{ fieldResult.fields.length }}）：
+        <span v-if="fieldResult.fields.length === 0">无</span>
+        <span
+          v-for="(f, i) in fieldResult.fields"
+          v-else
+          :key="i"
+        >
+          {{ f.label }} → {{ fieldOptionNames(f) }}<span v-if="i < fieldResult.fields.length - 1">；</span>
+        </span>
+      </p>
+    </div>
+
+    <PersonOrgFieldSelect
+      :visible.sync="fieldDialogVisible"
+      :initial-data="fieldEditData"
+      :fetch-field-api="mockFetchFieldApi"
+      :max-field-count="2"
+      title="选择人员/部门"
+      @confirm="handleFieldConfirm"
+    />
   </div>
 </template>
 
 <script>
 import PersonOrgSelect from '@/components/PersonOrgSelect/index.vue'
+import PersonOrgFieldSelect from '@/components/PersonOrgFieldSelect/index.vue'
+
+// mock 字段接口数据（人员类型 + 工作性质）
+function mockFetchFieldApi() {
+  return Promise.resolve({
+    code: 0,
+    data: {
+      codeList: [
+        {
+          id: '5001',
+          label: '人员类型',
+          type: 'fieldCloumn',
+          selectIds: '',
+          children: [
+            { codeItemId: '50010001', codeSetId: '5001', superId: '-1', codeItemName: '合伙人', codeItemStatus: '1' },
+            { codeItemId: '50010002', codeSetId: '5001', superId: '-1', codeItemName: '正式员工', codeItemStatus: '1' },
+            { codeItemId: '50010003', codeSetId: '5001', superId: '-1', codeItemName: '实习生', codeItemStatus: '1' },
+            { codeItemId: '50010004', codeSetId: '5001', superId: '-1', codeItemName: '高管', codeItemStatus: '1' }
+          ]
+        },
+        {
+          id: '6001',
+          label: '工作性质',
+          type: 'fieldCloumn',
+          selectIds: '',
+          children: [
+            { codeItemId: '60010001', codeSetId: '6001', superId: '-1', codeItemName: '全职', codeItemStatus: '1' },
+            { codeItemId: '60010002', codeSetId: '6001', superId: '-1', codeItemName: '兼职', codeItemStatus: '1' },
+            { codeItemId: '60010003', codeSetId: '6001', superId: '-1', codeItemName: '外包', codeItemStatus: '1' }
+          ]
+        }
+      ]
+    }
+  })
+}
 
 export default {
   name: 'PersonOrgSelectDemo',
-  components: { PersonOrgSelect },
+  components: { PersonOrgSelect, PersonOrgFieldSelect },
   data() {
     return {
-      dialogVisible: false,   // 通过变量控制弹窗显隐
-      editData: [],           // 编辑预填数据（部门 + 人员合并数组）
-      orgResult: [],          // 确定后拆出的部门结果（仅用于演示展示）
-      personResult: []        // 确定后拆出的人员结果（仅用于演示展示）
+      // ——— PersonOrgSelect 演示 ———
+      dialogVisible: false,
+      editData: [],
+      orgResult: [],
+      personResult: [],
+
+      // ——— PersonOrgFieldSelect 演示 ———
+      fieldDialogVisible: false,
+      fieldEditData: { persons: [], orgs: [], fields: [] },
+      fieldResult: { persons: [], orgs: [], fields: [] },
+      mockFetchFieldApi
     }
   },
   methods: {
@@ -60,6 +138,58 @@ export default {
     handleConfirm(items) {
       this.orgResult = items.filter(i => i.type === 'org')
       this.personResult = items.filter(i => i.type === 'person')
+    },
+
+    // ——— PersonOrgFieldSelect 演示方法 ———
+
+    // 新增（空白）
+    openFieldAdd() {
+      this.fieldEditData = { persons: [], orgs: [], fields: [] }
+      this.fieldDialogVisible = true
+    },
+
+    // 编辑（含预填：1个部门 + 1名人员 + 1个字段行）
+    openFieldEdit() {
+      this.fieldEditData = {
+        persons: [
+          { id: 'p_001', copId: 'p_001', name: '张三', type: 'person', superId: 'dept_tech', superIdAndUserId: 'root_001dept_techp_001' }
+        ],
+        orgs: [
+          { id: 'dept_tech', copId: 'dept_tech', name: '技术研发部', type: 'org', superId: 'root_001', orgFullName: '总公司>技术研发部' }
+        ],
+        fields: [
+          {
+            id: '5001',
+            label: '人员类型',
+            type: 'fieldCloumn',
+            selectIds: '50010002,50010003',
+            children: [
+              { codeItemId: '50010001', codeSetId: '5001', superId: '-1', codeItemName: '合伙人', codeItemStatus: '1' },
+              { codeItemId: '50010002', codeSetId: '5001', superId: '-1', codeItemName: '正式员工', codeItemStatus: '1' },
+              { codeItemId: '50010003', codeSetId: '5001', superId: '-1', codeItemName: '实习生', codeItemStatus: '1' },
+              { codeItemId: '50010004', codeSetId: '5001', superId: '-1', codeItemName: '高管', codeItemStatus: '1' }
+            ]
+          }
+        ]
+      }
+      this.fieldDialogVisible = true
+    },
+
+    // 确定回调
+    handleFieldConfirm(result) {
+      this.fieldResult = result
+    },
+
+    // 展示字段已选选项名称（通过 children 映射）
+    fieldOptionNames(field) {
+      if (!field.selectIds) return '未选择选项'
+      const ids = field.selectIds.split(',').filter(Boolean)
+      const children = field.children || []
+      const names = ids.map(id => {
+        const item = children.find(c => c.codeItemId === id)
+        return item ? item.codeItemName : id
+      })
+      return names.join('、') || '未选择选项'
     }
   }
 }
@@ -68,6 +198,12 @@ export default {
 <style lang="less" scoped>
 .person-org-demo {
   padding: 24px;
+  .demo-title {
+    margin-top: 32px;
+    margin-bottom: 16px;
+    font-size: 18px;
+    font-weight: 600;
+  }
   .result {
     margin-top: 16px;
     padding: 12px 16px;

@@ -163,6 +163,73 @@
             @confirm="handlePersonOrgConfirm"
           />
         </el-tab-pane>
+
+        <!-- ===== Tab 3：PersonOrgFieldSelect 人员/部门/字段三选 ===== -->
+        <el-tab-pane
+          label="人员/部门/字段三选"
+          name="personOrgField"
+        >
+          <div class="demo-group">
+            <h2 class="group-title">PersonOrgFieldSelect 人员/部门/字段三选组件</h2>
+            <p class="group-desc">
+              弹窗内切换「直接选择人员 / 按部门选择人员 / 按字段选择人员」三 Tab；
+              按字段选择时可动态增删字段行，确定后返回 { persons, orgs, fields }。
+            </p>
+            <div class="case-grid">
+              <div class="case-card">
+                <div class="case-head">
+                  <span class="case-title">新增选择</span>
+                  <el-button
+                    type="primary"
+                    size="mini"
+                    @click="openFieldAdd"
+                  >打开演示</el-button>
+                </div>
+                <p class="case-desc">空白打开，默认「直接选择人员」Tab。</p>
+                <pre class="case-code">:visible.sync="visible"
+:fetch-field-api="fn"</pre>
+              </div>
+              <div class="case-card">
+                <div class="case-head">
+                  <span class="case-title">编辑（含预填）</span>
+                  <el-button
+                    type="primary"
+                    size="mini"
+                    @click="openFieldEdit"
+                  >打开演示</el-button>
+                </div>
+                <p class="case-desc">传入 { persons, orgs, fields }，三 Tab 均自动复现已勾选。</p>
+                <pre class="case-code">:initial-data="{ persons, orgs, fields }"</pre>
+              </div>
+            </div>
+            <!-- 结果展示 -->
+            <div
+              v-if="fieldResult.persons.length || fieldResult.orgs.length || fieldResult.fields.length"
+              class="person-org-result"
+            >
+              <span>已选部门（{{ fieldResult.orgs.length }}）：{{ fieldResult.orgs.map(i => i.name).join('、') || '无' }}</span>
+              <span>已选人员（{{ fieldResult.persons.length }}）：{{ fieldResult.persons.map(i => i.name).join('、') || '无' }}</span>
+              <span>已选字段（{{ fieldResult.fields.length }}）：
+                <template v-if="fieldResult.fields.length === 0">无</template>
+                <template v-else>
+                  <span
+                    v-for="(f, fi) in fieldResult.fields"
+                    :key="fi"
+                  >{{ f.label }} → {{ fieldOptionNames(f) }}<span v-if="fi < fieldResult.fields.length - 1">；</span></span>
+                </template>
+              </span>
+            </div>
+          </div>
+
+          <PersonOrgFieldSelect
+            :visible.sync="fieldDialogVisible"
+            :initial-data="fieldEditData"
+            :fetch-field-api="mockFetchFieldApi"
+            :max-field-count="2"
+            title="选择人员/部门"
+            @confirm="handleFieldConfirm"
+          />
+        </el-tab-pane>
       </el-tabs>
     </div>
   </div>
@@ -171,7 +238,36 @@
 <script>
 import SelectTreePanel from '@/components/SelectTreePanel/index.vue'
 import PersonOrgSelect from '@/components/PersonOrgSelect/index.vue'
+import PersonOrgFieldSelect from '@/components/PersonOrgFieldSelect/index.vue'
 import mockTreeData5000 from '@/components/SelectTreePanel/mock5000.json'
+
+// PersonOrgFieldSelect 字段接口 mock：返回 { data: { codeList: [] } }
+function mockFetchFieldApi() {
+  return Promise.resolve({
+    code: 0,
+    data: {
+      codeList: [
+        {
+          id: '5001', label: '人员类型', type: 'fieldCloumn', selectIds: '',
+          children: [
+            { codeItemId: '50010001', codeSetId: '5001', superId: '-1', codeItemName: '合伙人', codeItemStatus: '1' },
+            { codeItemId: '50010002', codeSetId: '5001', superId: '-1', codeItemName: '正式员工', codeItemStatus: '1' },
+            { codeItemId: '50010003', codeSetId: '5001', superId: '-1', codeItemName: '实习生', codeItemStatus: '1' },
+            { codeItemId: '50010004', codeSetId: '5001', superId: '-1', codeItemName: '高管', codeItemStatus: '1' }
+          ]
+        },
+        {
+          id: '6001', label: '工作性质', type: 'fieldCloumn', selectIds: '',
+          children: [
+            { codeItemId: '60010001', codeSetId: '6001', superId: '-1', codeItemName: '全职', codeItemStatus: '1' },
+            { codeItemId: '60010002', codeSetId: '6001', superId: '-1', codeItemName: '兼职', codeItemStatus: '1' },
+            { codeItemId: '60010003', codeSetId: '6001', superId: '-1', codeItemName: '外包', codeItemStatus: '1' }
+          ]
+        }
+      ]
+    }
+  })
+}
 
 // 大数据量编辑回显：mock5000 树中全部人员（首次使用时扁平化一次并缓存）
 let bigPersonCache = null
@@ -258,10 +354,10 @@ const PERSON_TYPE_MAP = {
 
 export default {
   name: 'Demo',
-  components: { SelectTreePanel, PersonOrgSelect },
+  components: { SelectTreePanel, PersonOrgSelect, PersonOrgFieldSelect },
   data() {
     return {
-      activeTab: 'tree',    // 当前激活的 tab：tree / personOrg
+      activeTab: 'tree',    // 当前激活的 tab：tree / personOrg / personOrgField
       result: [],           // 最近一次保存的选中结果
       embedCount: 0,        // 嵌入式实例的已选数量
       dialogVisible: false, // 统一弹窗显隐
@@ -271,6 +367,11 @@ export default {
       personOrgVisible: false,  // 混选弹窗显隐（变量控制）
       personOrgEditData: [],    // 混选编辑预填（部门 + 人员合并数组）
       personOrgResult: [],      // 混选确定后的合并结果
+      // ===== PersonOrgFieldSelect 顶部模块状态 =====
+      fieldDialogVisible: false,                                     // 三选弹窗显隐
+      fieldEditData: { persons: [], orgs: [], fields: [] },           // 三选编辑预填
+      fieldResult: { persons: [], orgs: [], fields: [] },            // 三选确定后的结果
+      mockFetchFieldApi,                                            // 字段接口 mock（模板引用）
       // 案例分组配置：每个 case 的 props 即传给 SelectTreePanel 的属性
       demoGroups: [
         {
@@ -535,6 +636,48 @@ export default {
       this.$message.info(`触发下载，共 ${selectedItems.length} 项`)
       // eslint-disable-next-line no-console
       console.log('【下载】', JSON.parse(JSON.stringify(selectedItems)))
+    },
+
+    // ===== PersonOrgFieldSelect 方法 =====
+    openFieldAdd() {
+      this.fieldEditData = { persons: [], orgs: [], fields: [] }
+      this.fieldDialogVisible = true
+    },
+    openFieldEdit() {
+      this.fieldEditData = {
+        persons: [
+          { id: 'p_001', copId: 'p_001', name: '张三', type: 'person', superId: 'dept_tech', superIdAndUserId: 'root_001dept_techp_001' }
+        ],
+        orgs: [
+          { id: 'dept_tech', copId: 'dept_tech', name: '技术研发部', type: 'org', superId: 'root_001', orgFullName: '总公司>技术研发部' }
+        ],
+        fields: [
+          {
+            id: '5001', label: '人员类型', type: 'fieldCloumn', selectIds: '50010002,50010003',
+            children: [
+              { codeItemId: '50010001', codeSetId: '5001', superId: '-1', codeItemName: '合伙人', codeItemStatus: '1' },
+              { codeItemId: '50010002', codeSetId: '5001', superId: '-1', codeItemName: '正式员工', codeItemStatus: '1' },
+              { codeItemId: '50010003', codeSetId: '5001', superId: '-1', codeItemName: '实习生', codeItemStatus: '1' },
+              { codeItemId: '50010004', codeSetId: '5001', superId: '-1', codeItemName: '高管', codeItemStatus: '1' }
+            ]
+          }
+        ]
+      }
+      this.fieldDialogVisible = true
+    },
+    handleFieldConfirm(result) {
+      this.fieldResult = result
+    },
+    // 展示字段已选选项名称（通过 children 映射 codeItemId → codeItemName）
+    fieldOptionNames(field) {
+      if (!field.selectIds) return '未选择选项'
+      const ids = field.selectIds.split(',').filter(Boolean)
+      const children = field.children || []
+      const names = ids.map(id => {
+        const item = children.find(c => String(c.codeItemId) === String(id))
+        return item ? item.codeItemName : id
+      })
+      return names.join('、') || '未选择选项'
     }
   }
 }

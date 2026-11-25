@@ -221,7 +221,7 @@ export default {
     // 弹窗标题
     title: { type: String, default: "选择人员/部门" },
     // 编辑预填数据：扁平数组，每个元素通过 type 区分
-    // type='person' → Tab1，type='org' → Tab2，type='fieldCloumn' → Tab3
+    // type='person' → Tab1，type='org' → Tab2，type='fieldColumn' → Tab3
     initialData: {
       type: Array,
       default: () => [],
@@ -272,23 +272,42 @@ export default {
         const arr = Array.isArray(this.initialData) ? this.initialData : [];
         this.personSelected = arr.filter((i) => i.type === "person");
         this.orgSelected = arr.filter((i) => i.type === "org");
-        this.fieldRows = this.initFieldRowsFromData(
-          arr.filter((i) => i.type === "fieldCloumn")
-        );
+        // 兼容两种字段名：type（组件保存格式）和 userType（编辑接口返回格式）
+        const isFieldItem = (i) =>
+          i.type === "fieldColumn" ||
+          i.userType === "fieldColumn";
+        this.fieldRows = this.initFieldRowsFromData(arr.filter(isFieldItem));
+        // 编辑回显：后端只返回 selectIds 无 children 时，提前拉字段接口补全
+        // fieldColumnList 有缓存时也需要补全（第二次打开编辑弹窗的情况）
+        if (this.fieldRows.length > 0 && !this.fieldLoading) {
+          if (this.fieldColumnList.length === 0) {
+            // 未加载过，拉接口（fetchFields 内部会补全 children）
+            this.fetchFields();
+          } else {
+            // 已有缓存，直接用缓存补全空 children 行
+            this.fieldRows = this.fieldRows.map((row) => {
+              if (row.children.length > 0) return row;
+              const col = this.fieldColumnList.find((c) => c.id === row.fieldId);
+              return col ? { ...row, children: col.children || [] } : row;
+            });
+          }
+        }
         // fieldColumnList 保留（下次打开不重复请求）
       }
     },
   },
   methods: {
     /**
-     * 从 initialData.fields 还原字段行（编辑回显）
-     * children 直接取自 fields[i].children，不依赖 fieldColumnList
+     * 从编辑接口数据还原字段行
+     * 兼容两种字段名：
+     *   组件/保存格式：id, label, selectIds, children
+     *   编辑接口格式：userId, userName, selectIds（无 children）
      */
     initFieldRowsFromData(fields) {
       return fields.map((f) => ({
         _rowKey: Date.now() + Math.random(),
-        fieldId: f.id,
-        fieldLabel: f.label,
+        fieldId: f.id || f.userId || "",
+        fieldLabel: f.label || f.userName || "",
         children: f.children || [],
         selectedIds: f.selectIds
           ? f.selectIds.split(",").filter(Boolean).map(String)
@@ -328,8 +347,13 @@ export default {
         const res = await this.fetchFieldApi();
         const list = (res && res.data && res.data.codeList) || [];
         this.fieldColumnList = list;
-        // 编辑回显时 children 已从 initialData 还原，
-        // 此处补全 fieldColumnList 加载后左侧 select 的显示 label
+        // 编辑回显时后端可能只返回 selectIds 未返回 children，
+        // 接口加载完后用 fieldColumnList 补全空 children 的行
+        this.fieldRows = this.fieldRows.map((row) => {
+          if (row.children.length > 0) return row;
+          const col = list.find((c) => c.id === row.fieldId);
+          return col ? { ...row, children: col.children || [] } : row;
+        });
       } catch (e) {
         console.error("获取字段列表失败:", e);
       } finally {
@@ -400,15 +424,19 @@ export default {
       // children 过滤为仅已选中的子项，避免把全量 children 带出
       const fields = this.fieldRows
         .filter((r) => r.fieldId)
-        .map((r) => ({
-          id: r.fieldId,
-          label: r.fieldLabel,
-          type: "fieldCloumn",
-          selectIds: r.selectedIds.join(","),
-          children: r.children.filter((c) =>
-            r.selectedIds.includes(String(c.codeItemId))
-          ),
-        }));
+        .map((r) => {
+          // fieldLabel 优先用行内缓存，兜底从 fieldColumnList 查（后端只返回 userName 时的保险）
+          const col = this.fieldColumnList.find((c) => c.id === r.fieldId);
+          return {
+            id: r.fieldId,
+            label: r.fieldLabel || (col ? col.label : ""),
+            type: "fieldColumn",
+            selectIds: r.selectedIds.join(","),
+            children: r.children.filter((c) =>
+              r.selectedIds.includes(String(c.codeItemId))
+            ),
+          };
+        });
       this.$emit("confirm", [
         ...this.personSelected,
         ...this.orgSelected,

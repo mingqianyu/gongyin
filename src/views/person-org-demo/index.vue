@@ -39,14 +39,14 @@
     <div class="result">
       <p>已选部门（{{ fieldResult.filter(i => i.type === 'org').length }}）：{{ fieldResult.filter(i => i.type === 'org').map(i => i.name).join('、') || '无' }}</p>
       <p>已选人员（{{ fieldResult.filter(i => i.type === 'person').length }}）：{{ fieldResult.filter(i => i.type === 'person').map(i => i.name).join('、') || '无' }}</p>
-      <p>已选字段（{{ fieldResult.filter(i => i.type === 'fieldCloumn').length }}）：
-        <span v-if="fieldResult.filter(i => i.type === 'fieldCloumn').length === 0">无</span>
+      <p>已选字段（{{ fieldResult.filter(i => i.type === 'fieldColumn').length }}）：
+        <span v-if="fieldResult.filter(i => i.type === 'fieldColumn').length === 0">无</span>
         <span
-          v-for="(f, idx) in fieldResult.filter(i => i.type === 'fieldCloumn')"
+          v-for="(f, idx) in fieldResult.filter(i => i.type === 'fieldColumn')"
           v-else
           :key="idx"
         >
-          {{ f.label }} → {{ fieldOptionNames(f) }}<span v-if="idx < fieldResult.filter(i => i.type === 'fieldCloumn').length - 1">；</span>
+          {{ f.label }} → {{ fieldOptionNames(f) }}<span v-if="idx < fieldResult.filter(i => i.type === 'fieldColumn').length - 1">；</span>
         </span>
       </p>
     </div>
@@ -75,7 +75,7 @@ function mockFetchFieldApi() {
         {
           id: '5001',
           label: '人员类型',
-          type: 'fieldCloumn',
+          type: 'fieldColumn',
           selectIds: '',
           children: [
             { codeItemId: '50010001', codeSetId: '5001', superId: '-1', codeItemName: '合伙人', codeItemStatus: '1' },
@@ -87,7 +87,7 @@ function mockFetchFieldApi() {
         {
           id: '6001',
           label: '工作性质',
-          type: 'fieldCloumn',
+          type: 'fieldColumn',
           selectIds: '',
           children: [
             { codeItemId: '60010001', codeSetId: '6001', superId: '-1', codeItemName: '全职', codeItemStatus: '1' },
@@ -113,7 +113,7 @@ export default {
 
       // ——— PersonOrgFieldSelect 演示 ———
       fieldDialogVisible: false,
-      // 编辑预填：扁平数组，按 type 区分（person/org/fieldCloumn）
+      // 编辑预填：扁平数组，按 type 区分（person/org/fieldColumn）
       fieldEditData: [],
       // 确认结果：扁平数组，按 type 拆分展示
       fieldResult: [],
@@ -158,7 +158,7 @@ export default {
         {
           id: '5001',
           label: '人员类型',
-          type: 'fieldCloumn',
+          type: 'fieldColumn',
           selectIds: '50010002,50010003',
           children: [
             { codeItemId: '50010001', codeSetId: '5001', superId: '-1', codeItemName: '合伙人', codeItemStatus: '1' },

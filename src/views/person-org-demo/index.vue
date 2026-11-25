@@ -37,16 +37,16 @@
 
     <!-- 结果展示 -->
     <div class="result">
-      <p>已选部门（{{ fieldResult.orgs.length }}）：{{ fieldResult.orgs.map(i => i.name).join('、') || '无' }}</p>
-      <p>已选人员（{{ fieldResult.persons.length }}）：{{ fieldResult.persons.map(i => i.name).join('、') || '无' }}</p>
-      <p>已选字段（{{ fieldResult.fields.length }}）：
-        <span v-if="fieldResult.fields.length === 0">无</span>
+      <p>已选部门（{{ fieldResult.filter(i => i.type === 'org').length }}）：{{ fieldResult.filter(i => i.type === 'org').map(i => i.name).join('、') || '无' }}</p>
+      <p>已选人员（{{ fieldResult.filter(i => i.type === 'person').length }}）：{{ fieldResult.filter(i => i.type === 'person').map(i => i.name).join('、') || '无' }}</p>
+      <p>已选字段（{{ fieldResult.filter(i => i.type === 'fieldCloumn').length }}）：
+        <span v-if="fieldResult.filter(i => i.type === 'fieldCloumn').length === 0">无</span>
         <span
-          v-for="(f, i) in fieldResult.fields"
+          v-for="(f, idx) in fieldResult.filter(i => i.type === 'fieldCloumn')"
           v-else
-          :key="i"
+          :key="idx"
         >
-          {{ f.label }} → {{ fieldOptionNames(f) }}<span v-if="i < fieldResult.fields.length - 1">；</span>
+          {{ f.label }} → {{ fieldOptionNames(f) }}<span v-if="idx < fieldResult.filter(i => i.type === 'fieldCloumn').length - 1">；</span>
         </span>
       </p>
     </div>
@@ -113,8 +113,10 @@ export default {
 
       // ——— PersonOrgFieldSelect 演示 ———
       fieldDialogVisible: false,
-      fieldEditData: { persons: [], orgs: [], fields: [] },
-      fieldResult: { persons: [], orgs: [], fields: [] },
+      // 编辑预填：扁平数组，按 type 区分（person/org/fieldCloumn）
+      fieldEditData: [],
+      // 确认结果：扁平数组，按 type 拆分展示
+      fieldResult: [],
       mockFetchFieldApi
     }
   },
@@ -144,40 +146,34 @@ export default {
 
     // 新增（空白）
     openFieldAdd() {
-      this.fieldEditData = { persons: [], orgs: [], fields: [] }
+      this.fieldEditData = []
       this.fieldDialogVisible = true
     },
 
-    // 编辑（含预填：1个部门 + 1名人员 + 1个字段行）
+    // 编辑（含预填：1个部门 + 1名人员 + 1个字段行，扁平数组格式）
     openFieldEdit() {
-      this.fieldEditData = {
-        persons: [
-          { id: 'p_001', copId: 'p_001', name: '张三', type: 'person', superId: 'dept_tech', superIdAndUserId: 'root_001dept_techp_001' }
-        ],
-        orgs: [
-          { id: 'dept_tech', copId: 'dept_tech', name: '技术研发部', type: 'org', superId: 'root_001', orgFullName: '总公司>技术研发部' }
-        ],
-        fields: [
-          {
-            id: '5001',
-            label: '人员类型',
-            type: 'fieldCloumn',
-            selectIds: '50010002,50010003',
-            children: [
-              { codeItemId: '50010001', codeSetId: '5001', superId: '-1', codeItemName: '合伙人', codeItemStatus: '1' },
-              { codeItemId: '50010002', codeSetId: '5001', superId: '-1', codeItemName: '正式员工', codeItemStatus: '1' },
-              { codeItemId: '50010003', codeSetId: '5001', superId: '-1', codeItemName: '实习生', codeItemStatus: '1' },
-              { codeItemId: '50010004', codeSetId: '5001', superId: '-1', codeItemName: '高管', codeItemStatus: '1' }
-            ]
-          }
-        ]
-      }
+      this.fieldEditData = [
+        { id: 'p_001', copId: 'p_001', name: '张三', type: 'person', superId: 'dept_tech', superIdAndUserId: 'root_001dept_techp_001' },
+        { id: 'dept_tech', copId: 'dept_tech', name: '技术研发部', type: 'org', superId: 'root_001', orgFullName: '总公司>技术研发部' },
+        {
+          id: '5001',
+          label: '人员类型',
+          type: 'fieldCloumn',
+          selectIds: '50010002,50010003',
+          children: [
+            { codeItemId: '50010001', codeSetId: '5001', superId: '-1', codeItemName: '合伙人', codeItemStatus: '1' },
+            { codeItemId: '50010002', codeSetId: '5001', superId: '-1', codeItemName: '正式员工', codeItemStatus: '1' },
+            { codeItemId: '50010003', codeSetId: '5001', superId: '-1', codeItemName: '实习生', codeItemStatus: '1' },
+            { codeItemId: '50010004', codeSetId: '5001', superId: '-1', codeItemName: '高管', codeItemStatus: '1' }
+          ]
+        }
+      ]
       this.fieldDialogVisible = true
     },
 
-    // 确定回调
+    // 确定回调：result 为扁平数组，直接存储后模板按 type 过滤展示
     handleFieldConfirm(result) {
-      this.fieldResult = result
+      this.fieldResult = Array.isArray(result) ? result : []
     },
 
     // 展示字段已选选项名称（通过 children 映射）

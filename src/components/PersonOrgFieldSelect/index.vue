@@ -44,6 +44,7 @@
         按部门选择人员
       </div>
       <div
+        v-if="step3Status"
         class="type-tab"
         :class="{ 'is-active': activeTab === 'field' }"
         @click="switchTab('field')"
@@ -88,6 +89,7 @@
 
       <!-- Tab3：按字段选择人员 -->
       <div
+        v-if="step3Status"
         v-show="activeTab === 'field'"
         class="field-tab-content"
         v-loading="fieldLoading"
@@ -218,10 +220,11 @@ export default {
     visible: { type: Boolean, default: false },
     // 弹窗标题
     title: { type: String, default: "选择人员/部门" },
-    // 编辑预填数据：{ persons:[], orgs:[], fields:[] }
+    // 编辑预填数据：扁平数组，每个元素通过 type 区分
+    // type='person' → Tab1，type='org' → Tab2，type='fieldCloumn' → Tab3
     initialData: {
-      type: Object,
-      default: () => ({ persons: [], orgs: [], fields: [] }),
+      type: Array,
+      default: () => [],
     },
     // person/org 树接口，透传给 SelectTreePanel
     fetchApi: { type: Function, default: null },
@@ -231,7 +234,8 @@ export default {
     maxCount: { type: Number, default: 0 },
     // 最大字段行数，可配置
     maxFieldCount: { type: Number, default: 2 },
-    // Tab1 左侧筛选项布局
+    // 是否展示「按字段选择人员」Tab（Step3）
+    step3Status: { type: Boolean, default: true },
     personFilterLayout: {
       type: String,
       default: "orgName, name, personType, classManagerId, payStructure",
@@ -264,11 +268,12 @@ export default {
       if (val) {
         this.openKey++;
         this.activeTab = "person";
-        const data = this.initialData || {};
-        this.personSelected = Array.isArray(data.persons) ? data.persons : [];
-        this.orgSelected = Array.isArray(data.orgs) ? data.orgs : [];
+        // initialData 为扁平数组，按 type 拆分还原各 Tab 状态
+        const arr = Array.isArray(this.initialData) ? this.initialData : [];
+        this.personSelected = arr.filter((i) => i.type === "person");
+        this.orgSelected = arr.filter((i) => i.type === "org");
         this.fieldRows = this.initFieldRowsFromData(
-          Array.isArray(data.fields) ? data.fields : []
+          arr.filter((i) => i.type === "fieldCloumn")
         );
         // fieldColumnList 保留（下次打开不重复请求）
       }
@@ -392,6 +397,7 @@ export default {
         this.orgSelected = this.$refs.panelOrg.getSelected();
       }
       // 组装 fields：仅导出左侧已选字段名的行
+      // children 过滤为仅已选中的子项，避免把全量 children 带出
       const fields = this.fieldRows
         .filter((r) => r.fieldId)
         .map((r) => ({
@@ -399,13 +405,15 @@ export default {
           label: r.fieldLabel,
           type: "fieldCloumn",
           selectIds: r.selectedIds.join(","),
-          children: r.children,
+          children: r.children.filter((c) =>
+            r.selectedIds.includes(String(c.codeItemId))
+          ),
         }));
-      this.$emit("confirm", {
-        persons: this.personSelected,
-        orgs: this.orgSelected,
-        fields,
-      });
+      this.$emit("confirm", [
+        ...this.personSelected,
+        ...this.orgSelected,
+        ...fields,
+      ]);
       this.$emit("update:visible", false);
     },
 

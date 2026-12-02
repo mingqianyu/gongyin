@@ -1,0 +1,526 @@
+// 发薪账户权限设置页面样式
+.payroll-permission-page {
+  min-height: 100vh;
+  background: #f5f5f5;
+  background-image: linear-gradient(rgba(0, 0, 0, 0.02) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 0, 0, 0.02) 1px, transparent 1px);
+  background-size: 20px 20px;
+  padding: 20px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Helvetica, Arial,
+    sans-serif;
+
+  // 页面头部
+  .page-header {
+    background: #fff;
+    border-radius: 8px;
+    padding: 24px;
+    margin-bottom: 20px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+
+    .header-content {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+
+      .page-title {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+
+        .role-tag {
+          background: #e6f7ff;
+          border: 1px solid #91d5ff;
+          color: #1890ff;
+          padding: 4px 12px;
+          border-radius: 4px;
+          font-size: 14px;
+          font-weight: 500;
+        }
+
+        .title-text {
+          font-size: 20px;
+          font-weight: 600;
+          color: #333;
+        }
+      }
+
+      .permission-switch {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+
+        .switch-label {
+          font-size: 14px;
+          color: #666;
+          line-height: 1.5;
+          text-align: right;
+        }
+
+        .switch-status {
+          font-size: 14px;
+          color: #666;
+          min-width: 50px;
+        }
+      }
+    }
+  }
+
+  // 主要内容区域
+  .main-content {
+    width: 100%;
+  }
+
+  // 权限设置区块
+  .permission-section {
+    background: #fff;
+    border-radius: 8px;
+    margin-bottom: 20px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+    overflow: hidden;
+
+    .section-header {
+      display: flex;
+      align-items: center;
+      padding: 20px 24px;
+      background: #fafafa;
+      border-bottom: 1px solid #e8e8e8;
+
+      .red-bar {
+        width: 4px;
+        height: 24px;
+        background: #ff4757;
+        margin-right: 12px;
+        border-radius: 2px;
+      }
+
+      .section-title {
+        font-size: 18px;
+        font-weight: 600;
+        color: #333;
+        margin: 0;
+      }
+    }
+
+    .section-content {
+      padding: 24px;
+
+      .info-tip {
+        display: flex;
+        align-items: flex-start;
+        margin-bottom: 20px;
+        border-radius: 6px;
+
+        .info-icon {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: 20px;
+          height: 20px;
+          background: #ffa940;
+          color: #fff;
+          border-radius: 50%;
+          font-size: 12px;
+          font-weight: bold;
+          margin-right: 8px;
+          flex-shrink: 0;
+        }
+
+        .tip-text {
+          font-size: 14px;
+          color: #666;
+          line-height: 1.5;
+        }
+      }
+
+      .permission-options {
+        .option-group {
+          margin-bottom: 16px;
+
+          .inline-options {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+
+            .radio-option {
+              flex: 0 0 auto;
+              width: 390px;
+              height: 58px;
+              padding: 0 16px;
+              border: 1px solid #d9d9d9;
+              border-radius: 6px;
+              background: #fff;
+              cursor: pointer;
+              transition: all 0.3s;
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              position: relative;
+
+              .option-text {
+                font-size: 16px;
+                color: #333;
+                font-weight: 500;
+              }
+
+              .option-arrow {
+                color: #ff4757;
+                font-size: 14px;
+              }
+
+              &:hover {
+                border-color: #ff4757;
+              }
+
+              &.selected {
+                border-color: #ff4757;
+                background: #fff5f5;
+                box-shadow: 0 2px 8px rgba(255, 71, 87, 0.1);
+
+                .option-text {
+                  color: #ff4757;
+                }
+
+                // 右上角红色倒三角选中状态
+                &::after {
+                  content: "";
+                  position: absolute;
+                  top: 0;
+                  right: 0;
+                  width: 0;
+                  height: 0;
+                  border-left: 40px solid transparent;
+                  border-top: 40px solid #ff4757;
+                  border-radius: 0 6px 0 0;
+                }
+
+                // 白色勾选标记
+                &::before {
+                  content: "✓";
+                  position: absolute;
+                  top: 8px;
+                  right: 8px;
+                  color: #fff;
+                  font-size: 16px;
+                  font-weight: bold;
+                  z-index: 1;
+                }
+              }
+
+              &.disabled {
+                background: #f5f7fa;
+                border-color: #e4e7ed;
+                cursor: not-allowed;
+
+                .option-text {
+                  color: #c0c4cc;
+                }
+
+                &:hover {
+                  border-color: #e4e7ed;
+                }
+              }
+            }
+          }
+        }
+
+        .account-selector-inline {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          flex: 1;
+
+          .selector-label {
+            font-size: 14px;
+            color: #333;
+            font-weight: 500;
+            white-space: nowrap;
+            min-width: 100px;
+
+            .required-asterisk {
+              color: #ff4757;
+              margin-right: 2px;
+            }
+          }
+
+          .account-select {
+            flex: 1;
+            margin-bottom: 0;
+            max-width: 400px;
+
+            ::v-deep .el-input__inner {
+              border-color: #d9d9d9;
+              border-radius: 4px;
+              height: 40px;
+              line-height: 40px;
+              min-height: 40px;
+            }
+
+            ::v-deep .el-input__inner:focus {
+              border-color: #ff4757;
+            }
+
+            ::v-deep .el-input__inner:disabled {
+              background-color: #f5f7fa;
+              border-color: #e4e7ed;
+              color: #c0c4cc;
+            }
+
+            ::v-deep .el-input__suffix {
+              right: 8px;
+            }
+
+            ::v-deep .el-select__tags {
+              max-width: none;
+              width: 100%;
+            }
+
+            ::v-deep .el-tag {
+              background: #f0f0f0;
+              border-color: #d9d9d9;
+              color: #333;
+              margin: 2px 4px 2px 0;
+              max-width: none;
+            }
+
+            ::v-deep .el-tag__close {
+              color: #999;
+            }
+
+            ::v-deep .el-tag__close:hover {
+              background: #ff4757;
+              color: #fff;
+            }
+
+            // 确保所有标签都显示，不折叠
+            ::v-deep .el-select__input {
+              min-width: 0;
+            }
+          }
+
+          .limit-warning {
+            color: #ff4757;
+            font-size: 12px;
+            margin-top: 4px;
+            font-weight: 500;
+            position: absolute;
+            bottom: -20px;
+            left: 112px;
+          }
+        }
+      }
+    }
+  }
+
+  // 使用帮助区块
+  .help-section {
+    margin-bottom: 20px;
+
+    .help-content {
+      display: flex;
+      align-items: flex-start;
+
+      .help-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 20px;
+        height: 20px;
+        background: #ffa940;
+        color: #fff;
+        border-radius: 50%;
+        font-size: 12px;
+        font-weight: bold;
+        margin-right: 8px;
+        flex-shrink: 0;
+      }
+
+      .help-text {
+        font-size: 14px;
+        color: #666;
+        line-height: 1.5;
+      }
+    }
+  }
+
+  // 浮动操作按钮
+  .floating-buttons {
+    position: fixed;
+    bottom: 50px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 16px;
+    z-index: 1000;
+
+    .reset-btn {
+      padding: 12px 32px;
+      font-size: 16px;
+      border: 1px solid #d9d9d9;
+      background: #fff;
+      color: #333;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.3s;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+
+      &:hover {
+        border-color: #ff4757;
+        color: #ff4757;
+      }
+    }
+
+    .save-btn {
+      padding: 12px 32px;
+      font-size: 16px;
+      background: #ff4757;
+      border: 1px solid #ff4757;
+      color: #fff;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.3s;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+
+      &:hover {
+        background: #ff3742;
+        border-color: #ff3742;
+      }
+    }
+  }
+}
+
+// Element UI 组件样式覆盖
+::v-deep .el-switch {
+  .el-switch__core {
+    border-color: #ddd;
+    width: 50px;
+    border-radius: 20px;
+    height: 24px;
+  }
+
+  .el-switch__core:after {
+    width: 20px;
+    height: 20px;
+  }
+
+  &.is-checked .el-switch__core {
+    background-color: #ff4757;
+    border-color: #ff4757;
+  }
+
+  &.is-checked .el-switch__core::after {
+    left: 100%;
+    margin-left: -21px;
+  }
+}
+
+::v-deep .el-radio {
+  .el-radio__input.is-checked .el-radio__inner {
+    background-color: #ff4757;
+    border-color: #ff4757;
+  }
+
+  .el-radio__input.is-checked + .el-radio__label {
+    color: #ff4757;
+  }
+}
+
+::v-deep .el-select {
+  .el-input__inner:focus {
+    border-color: #ff4757;
+  }
+}
+
+::v-deep .el-select-dropdown__item.selected {
+  color: #ff4757;
+  font-weight: 600;
+}
+
+// 响应式设计
+@media (max-width: 768px) {
+  .payroll-permission-page {
+    padding: 12px;
+
+    .page-header {
+      padding: 16px;
+
+      .header-content {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 16px;
+
+        .permission-switch {
+          flex-direction: column;
+          align-items: flex-start;
+          gap: 8px;
+
+          .switch-label {
+            max-width: 100%;
+            text-align: left;
+          }
+        }
+      }
+    }
+
+    .permission-section {
+      .section-content {
+        padding: 16px;
+
+        .permission-options {
+          .option-group {
+            .inline-options {
+              flex-direction: column;
+              align-items: stretch;
+              gap: 8px;
+
+              .radio-option {
+                width: 100%;
+                height: 50px;
+                padding: 0 12px;
+                min-width: auto;
+
+                .option-text {
+                  font-size: 14px;
+                }
+              }
+
+              .account-selector-inline {
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 8px;
+                flex: none;
+
+                .selector-label {
+                  min-width: auto;
+                }
+
+                .account-select {
+                  width: 100%;
+                  max-width: 100%;
+                }
+              }
+            }
+
+            .limit-warning {
+              position: static;
+              margin-top: 4px;
+            }
+          }
+        }
+      }
+    }
+
+    .floating-buttons {
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+
+      .reset-btn,
+      .save-btn {
+        width: 200px;
+        text-align: center;
+      }
+    }
+  }
+}

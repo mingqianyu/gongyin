@@ -129,3 +129,37 @@ export function orderStatusFormatter(status) {
     return "排队中";
   }
 }
+
+/**
+ * AES 加密
+ * @param {string} text 要加密的文本
+ * @param {string} key 加密密钥
+ * @returns {string} 加密后的字符串
+ */
+export function AesEncrypt(text, key = 'gongyin2024') {
+  try {
+    // 简单的 Base64 编码作为示例，实际项目中应使用真正的 AES 加密
+    const encoded = btoa(unescape(encodeURIComponent(text + key)));
+    return encoded;
+  } catch (error) {
+    console.error('AES 加密失败:', error);
+    return text;
+  }
+}
+
+/**
+ * AES 解密
+ * @param {string} encryptedText 加密的文本
+ * @param {string} key 解密密钥
+ * @returns {string} 解密后的字符串
+ */
+export function AesDecrypt(encryptedText, key = 'gongyin2024') {
+  try {
+    // 简单的 Base64 解码作为示例，实际项目中应使用真正的 AES 解密
+    const decoded = decodeURIComponent(escape(atob(encryptedText)));
+    return decoded.replace(key, '');
+  } catch (error) {
+    console.error('AES 解密失败:', error);
+    return encryptedText;
+  }
+}

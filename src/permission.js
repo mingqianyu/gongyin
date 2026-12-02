@@ -37,6 +37,8 @@ const whiteList = [
   "/main/integratedservices",
   "/main/aitools",
   "/main/reduceRepetition",
+  "/select-tree-demo",
+  "/test-select",
 ]; // no redirect whitelist
 // setToken("editor-token");
 router.beforeEach(async (to, from, next) => {
@@ -98,6 +100,8 @@ router.beforeEach(async (to, from, next) => {
       if (expiredTimestamp && currentTimestamp > expiredTimestamp) {
         localStorage.removeItem("expired_timestamp");
         localStorage.removeItem("loginID");
+        // 清除首次登录弹窗标记
+        sessionStorage.removeItem("firstTag");
         throw new Error("Token 已过期");
       }
       if (to.path === "/login" && hasToken === "editor-token") {
@@ -128,9 +132,10 @@ router.beforeEach(async (to, from, next) => {
     // next(`/login?redirect=${to.path}`);
     if (to.path == "/home/redemption") {
       next(`/login`);
+    } else {
+      // 对于白名单中的路径，正常跳转，由页面组件处理登录逻辑
+      next();
     }
-
-    eventBus.emit("showLogin"); // 发布事件
 
     NProgress.done();
   }

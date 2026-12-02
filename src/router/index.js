@@ -17,9 +17,47 @@ export const constantRoutes = [
     path: "/login",
     component: () => import("@/views/login/index"),
     hidden: true,
+    redirect: "/login/demo",
     meta: {
       id: "0",
     },
+    children: [
+      {
+        path: "demo",
+        component: () => import("@/views/login/demo/index"),
+        meta: { id: "0-0" },
+      },
+      {
+        path: "dispute",
+        component: () => import("@/views/login/争议诉讼/index"),
+        meta: { id: "0-1" },
+      },
+      {
+        path: "dispute/detail/:id",
+        component: () => import("@/views/login/争议诉讼/detail"),
+        meta: { id: "0-2" },
+      },
+      {
+        path: "inquiry",
+        component: () => import("@/views/login/个税询证/index.vue"),
+        meta: { id: "0-3" },
+      },
+      {
+        path: "inquiry/detail/:id",
+        component: () => import("@/views/login/个税询证/detail"),
+        meta: { id: "0-4" },
+      },
+      {
+        path: "permission",
+        component: () => import("@/views/login/个税权限/个税权限.vue"),
+        meta: { id: "0-5" },
+      },
+      {
+        path: "dialog",
+        component: () => import("@/views/login/全局弹窗/index.vue"),
+        meta: { id: "0-6" },
+      },
+    ],
   },
   {
     path: "/404",
@@ -36,6 +74,41 @@ export const constantRoutes = [
     hidden: true,
     meta: {
       id: "2",
+    },
+  },
+  {
+    path: "/test-select",
+    component: () => import("@/views/test-select/index"),
+    hidden: true,
+    meta: {
+      id: "99",
+    },
+  },
+  {
+    // SelectTreePanel 组件使用说明 & 演示页（数据来源：mockData.js）
+    path: "/select-tree-demo",
+    component: () => import("@/views/select-tree-demo/index"),
+    hidden: true,
+    meta: {
+      id: "100",
+    },
+  },
+  {
+    // PersonOrgSelect 人员/部门混选组件演示页
+    path: "/person-org-demo",
+    component: () => import("@/views/person-org-demo/index"),
+    hidden: true,
+    meta: {
+      id: "101",
+    },
+  },
+  {
+    // CommonDialog / TaxUpgradeNotice 组件使用说明 & 演示页
+    path: "/dialog-demo",
+    component: () => import("@/views/dialog-demo/index"),
+    hidden: true,
+    meta: {
+      id: "101",
     },
   },
   {
@@ -67,7 +140,7 @@ export const constantRoutes = [
     path: "/",
     component: Layout,
     // redirect: "/home/home",
-    redirect: "/main/writepaper",
+    redirect: "/login/demo",
     meta: {
       id: "4",
     },
@@ -279,15 +352,15 @@ export const constantRoutes = [
     path: "/user",
     component: Layout,
     children: [
-      {
-        path: "promotion",
-        name: "promotion",
-        component: () => import("@/views/user/index.vue"),
-        meta: {
-          title: "我的推广",
-          icon: "dashboard",
-        },
-      },
+      // {
+      //   path: "promotion",
+      //   name: "promotion",
+      //   component: () => import("@/views/user/index.vue"),
+      //   meta: {
+      //     title: "我的推广",
+      //     icon: "dashboard",
+      //   },
+      // },
       {
         path: "setting",
         name: "setting",
@@ -306,21 +379,37 @@ export const constantRoutes = [
           icon: "dashboard",
         },
       },
-      {
-        path: "AIGClist",
-        name: "AIGClist",
-        component: () => import("@/views/user/AIGClist.vue"),
-        meta: {
-          title: "aigc任务",
-          icon: "AIGClist",
-        },
-      },
+      // {
+      //   path: "AIGClist",
+      //   name: "AIGClist",
+      //   component: () => import("@/views/user/AIGClist.vue"),
+      //   meta: {
+      //     title: "aigc任务",
+      //     icon: "AIGClist",
+      //   },
+      // },
       {
         path: "userInfo",
         name: "userInfo",
         component: () => import("@/views/user/userinfo"),
         meta: {
           title: "我的个人主页",
+        },
+      },
+    ],
+    hidden: true,
+  },
+  {
+    path: "/distribution",
+    component: Layout,
+    children: [
+      {
+        path: "",
+        name: "distribution",
+        component: () => import("@/views/distribution/index.vue"),
+        meta: {
+          title: "分销页面",
+          icon: "dashboard",
         },
       },
     ],
@@ -418,6 +507,14 @@ export const constantRoutes = [
       },
     ],
     hidden: true,
+  },
+  {
+    path: "/onlydesign",
+    component: () => import("@/views/onlydesign/index"),
+    hidden: true,
+    meta: {
+      id: "5",
+    },
   },
 ];
 

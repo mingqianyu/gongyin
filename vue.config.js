@@ -39,6 +39,11 @@ module.exports = {
   devServer: {
     port: port,
     open: true,
+    hot: true,
+    watchOptions: {
+      poll: 1000,
+      ignored: /node_modules/,
+    },
     overlay: {
       warnings: false,
       errors: true,
@@ -46,8 +51,8 @@ module.exports = {
     proxy: {
       // 配置跨域处理, 设置代理
       "/dev-api": {
-        // target: `https://api.mixpaper.cn/`, //正式环境
-        target: `https://devapi.mixpaper.cn/`, //测试环境
+        target: `https://api.mixpaper.cn/`, //正式环境
+        // target: `https://devapi.mixpaper.cn/`, //测试环境
         // target: `https://web-proxy.apifox.cn:3000/`,
         changeOrigin: true,
         pathRewrite: {

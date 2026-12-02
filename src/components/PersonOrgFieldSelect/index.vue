@@ -414,6 +414,16 @@ export default {
 
     /** 确定：缓存当前 tab 选择后合并输出 */
     handleConfirm() {
+      // 校验：已选字段名但未选子项时提示并阻断保存
+      const invalidRow = this.fieldRows.find(
+        (r) => r.fieldId && r.selectedIds.length === 0
+      );
+      if (invalidRow) {
+        const col = this.fieldColumnList.find((c) => c.id === invalidRow.fieldId);
+        const name = invalidRow.fieldLabel || (col ? col.label : "该字段");
+        this.$message.warning(`字段「${name}」请至少选择一个选项`);
+        return;
+      }
       // 缓存当前激活 tab 的选择
       if (this.activeTab === "person" && this.$refs.panelPerson) {
         this.personSelected = this.$refs.panelPerson.getSelected();

@@ -198,8 +198,8 @@
                     @click="openFieldEdit"
                   >打开演示</el-button>
                 </div>
-                <p class="case-desc">传入 { persons, orgs, fields }，三 Tab 均自动复现已勾选。</p>
-                <pre class="case-code">:initial-data="{ persons, orgs, fields }"</pre>
+                <p class="case-desc">传入扁平数组（按 type 区分 person / org / fieldColumn），三 Tab 均自动复现已勾选。</p>
+                <pre class="case-code">:initial-data="[{ type: 'person' }, { type: 'org' }, { type: 'fieldColumn' }]"</pre>
               </div>
             </div>
             <!-- 结果展示 -->
@@ -230,6 +230,55 @@
             @confirm="handleFieldConfirm"
           />
         </el-tab-pane>
+        <!-- ===== Tab 4：TableSelectFilter 表头单选筛选 ===== -->
+        <el-tab-pane
+          label="表头单选筛选"
+          name="tableFilter"
+        >
+          <div class="demo-group">
+            <h2 class="group-title">TableSelectFilter 表头单选筛选组件</h2>
+            <p class="group-desc">
+              表头标题后显示一个下拉箭头图标，点击图标弹出 el-select 单选下拉；选择后抛出 change，由页面调用初始化表格的方法。
+            </p>
+            <div class="table-filter-toolbar">
+              <el-button size="mini" @click="resetTableFilters">重置筛选</el-button>
+              <span class="table-filter-count">共 {{ tableDisplayData.length }} 条</span>
+            </div>
+            <el-table :data="tableDisplayData" border style="width: 100%">
+              <el-table-column prop="date" label="日期" sortable width="200">
+                <template slot="header">
+                  <TableSelectFilter
+                    label="日期"
+                    v-model="tableFilters.date"
+                    :options="tableDateOptions"
+                    placeholder="选择日期"
+                    @change="initTable"
+                  />
+                </template>
+              </el-table-column>
+              <el-table-column prop="name" label="姓名" width="160" />
+              <el-table-column prop="address" label="地址" />
+              <el-table-column prop="tag" label="标签" width="180">
+                <template slot="header">
+                  <TableSelectFilter
+                    label="标签"
+                    v-model="tableFilters.tag"
+                    :options="tableTagOptions"
+                    placeholder="选择标签"
+                    @change="initTable"
+                  />
+                </template>
+                <template slot-scope="scope">
+                  <el-tag
+                    :type="scope.row.tag === '家' ? 'primary' : 'success'"
+                    disable-transitions
+                  >{{ scope.row.tag }}</el-tag>
+                </template>
+              </el-table-column>
+            </el-table>
+            <pre class="case-code">{{ tableFilterCode }}</pre>
+          </div>
+        </el-tab-pane>
       </el-tabs>
     </div>
   </div>
@@ -239,6 +288,7 @@
 import SelectTreePanel from '@/components/SelectTreePanel/index.vue'
 import PersonOrgSelect from '@/components/PersonOrgSelect/index.vue'
 import PersonOrgFieldSelect from '@/components/PersonOrgFieldSelect/index.vue'
+import TableSelectFilter from '@/components/TableSelectFilter/index.vue'
 import mockTreeData5000 from '@/components/SelectTreePanel/mock5000.json'
 
 // PersonOrgFieldSelect 字段接口 mock：返回 { data: { codeList: [] } }
@@ -354,10 +404,42 @@ const PERSON_TYPE_MAP = {
 
 export default {
   name: 'Demo',
-  components: { SelectTreePanel, PersonOrgSelect, PersonOrgFieldSelect },
+  components: { SelectTreePanel, PersonOrgSelect, PersonOrgFieldSelect, TableSelectFilter },
   data() {
     return {
-      activeTab: 'tree',    // 当前激活的 tab：tree / personOrg / personOrgField
+      activeTab: 'tree',    // 当前激活的 tab：tree / personOrg / personOrgField / tableFilter
+      // ===== TableSelectFilter 表头单选筛选演示状态 =====
+      tableFilters: { date: '', tag: '' },                     // 当前筛选值，空字符串表示不筛选
+      tableDateOptions: [
+        { label: '2016-05-01', value: '2016-05-01' },
+        { label: '2016-05-02', value: '2016-05-02' },
+        { label: '2016-05-03', value: '2016-05-03' },
+        { label: '2016-05-04', value: '2016-05-04' }
+      ],
+      tableTagOptions: [
+        { label: '家', value: '家' },
+        { label: '公司', value: '公司' }
+      ],
+      tableData: [
+        { date: '2016-05-02', name: '王小虎', address: '上海市普陀区金沙江路 1518 弄', tag: '家' },
+        { date: '2016-05-04', name: '王小虎', address: '上海市普陀区金沙江路 1517 弄', tag: '公司' },
+        { date: '2016-05-01', name: '王小虎', address: '上海市普陀区金沙江路 1519 弄', tag: '家' },
+        { date: '2016-05-03', name: '王小虎', address: '上海市普陀区金沙江路 1516 弄', tag: '公司' }
+      ],
+      // 示例代码（仅展示用）
+      tableFilterCode: `<el-table-column prop="date">
+  <template slot="header">
+    <TableSelectFilter
+      label="日期"
+      v-model="filters.date"
+      :options="dateOptions"
+      @change="initTable"
+    />
+  </template>
+</el-table-column>
+
+// 选择后触发 initTable() 重新加载/过滤表格数据`,
+      tableDisplayData: [],  // 表格展示数据（初始化/筛选后）
       result: [],           // 最近一次保存的选中结果
       embedCount: 0,        // 嵌入式实例的已选数量
       dialogVisible: false, // 统一弹窗显隐
@@ -369,7 +451,7 @@ export default {
       personOrgResult: [],      // 混选确定后的合并结果
       // ===== PersonOrgFieldSelect 顶部模块状态 =====
       fieldDialogVisible: false,                                     // 三选弹窗显隐
-      fieldEditData: { persons: [], orgs: [], fields: [] },           // 三选编辑预填
+      fieldEditData: [],                                             // 三选编辑预填（扁平数组，按 type 区分）
       fieldResult: { persons: [], orgs: [], fields: [] },            // 三选确定后的结果
       mockFetchFieldApi,                                            // 字段接口 mock（模板引用）
       // 案例分组配置：每个 case 的 props 即传给 SelectTreePanel 的属性
@@ -575,7 +657,24 @@ export default {
       return this.personOrgResult.filter(i => i.type === 'person').map(i => i.name).join('、')
     }
   },
+  mounted() {
+    this.initTable()
+  },
   methods: {
+    // TableSelectFilter 演示：按当前筛选条件初始化/刷新表格数据
+    initTable() {
+      const { date, tag } = this.tableFilters
+      this.tableDisplayData = this.tableData.filter(row => {
+        if (date && row.date !== date) return false
+        if (tag && row.tag !== tag) return false
+        return true
+      })
+    },
+    // 重置 TableSelectFilter 演示的筛选条件
+    resetTableFilters() {
+      this.tableFilters = { date: '', tag: '' }
+      this.initTable()
+    },
     // 跳转到 SelectTreePanel 组件完整演示文档页
     goToDoc() {
       this.$router.push('/select-tree-demo')
@@ -640,33 +739,34 @@ export default {
 
     // ===== PersonOrgFieldSelect 方法 =====
     openFieldAdd() {
-      this.fieldEditData = { persons: [], orgs: [], fields: [] }
+      this.fieldEditData = []
       this.fieldDialogVisible = true
     },
     openFieldEdit() {
-      this.fieldEditData = {
-        persons: [
-          { id: 'p_001', copId: 'p_001', name: '张三', type: 'person', superId: 'dept_tech', superIdAndUserId: 'root_001dept_techp_001' }
-        ],
-        orgs: [
-          { id: 'dept_tech', copId: 'dept_tech', name: '技术研发部', type: 'org', superId: 'root_001', orgFullName: '总公司>技术研发部' }
-        ],
-        fields: [
-          {
-            id: '5001', label: '人员类型', type: 'fieldCloumn', selectIds: '50010002,50010003',
-            children: [
-              { codeItemId: '50010001', codeSetId: '5001', superId: '-1', codeItemName: '合伙人', codeItemStatus: '1' },
-              { codeItemId: '50010002', codeSetId: '5001', superId: '-1', codeItemName: '正式员工', codeItemStatus: '1' },
-              { codeItemId: '50010003', codeSetId: '5001', superId: '-1', codeItemName: '实习生', codeItemStatus: '1' },
-              { codeItemId: '50010004', codeSetId: '5001', superId: '-1', codeItemName: '高管', codeItemStatus: '1' }
-            ]
-          }
-        ]
-      }
+      // initial-data 为扁平数组，按 type 区分：person / org / fieldColumn
+      this.fieldEditData = [
+        { id: 'p_001', copId: 'p_001', name: '张三', type: 'person', superId: 'dept_tech', superIdAndUserId: 'root_001dept_techp_001' },
+        { id: 'dept_tech', copId: 'dept_tech', name: '技术研发部', type: 'org', superId: 'root_001', orgFullName: '总公司>技术研发部' },
+        {
+          id: '5001', label: '人员类型', type: 'fieldColumn', selectIds: '50010002,50010003',
+          children: [
+            { codeItemId: '50010001', codeSetId: '5001', superId: '-1', codeItemName: '合伙人', codeItemStatus: '1' },
+            { codeItemId: '50010002', codeSetId: '5001', superId: '-1', codeItemName: '正式员工', codeItemStatus: '1' },
+            { codeItemId: '50010003', codeSetId: '5001', superId: '-1', codeItemName: '实习生', codeItemStatus: '1' },
+            { codeItemId: '50010004', codeSetId: '5001', superId: '-1', codeItemName: '高管', codeItemStatus: '1' }
+          ]
+        }
+      ]
       this.fieldDialogVisible = true
     },
     handleFieldConfirm(result) {
-      this.fieldResult = result
+      // 组件返回扁平数组，按 type 拆分后展示
+      const arr = Array.isArray(result) ? result : []
+      this.fieldResult = {
+        persons: arr.filter(i => i.type === 'person'),
+        orgs: arr.filter(i => i.type === 'org'),
+        fields: arr.filter(i => i.type === 'fieldColumn')
+      }
     },
     // 展示字段已选选项名称（通过 children 映射 codeItemId → codeItemName）
     fieldOptionNames(field) {
@@ -757,6 +857,16 @@ export default {
   border: 1px solid #ebeef5;
   border-radius: 6px;
   padding: 12px;
+}
+.table-filter-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.table-filter-count {
+  font-size: 13px;
+  color: #909399;
 }
 .person-org-result {
   margin-top: 12px;

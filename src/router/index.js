@@ -112,6 +112,15 @@ export const constantRoutes = [
     },
   },
   {
+    // TableSelectFilter 表头单选筛选组件演示页
+    path: "/table-filter-demo",
+    component: () => import("@/views/table-filter-demo/index"),
+    hidden: true,
+    meta: {
+      id: "102",
+    },
+  },
+  {
     path: "/dashboard",
     component: () => import("@/views/dashboard/index"),
     hidden: true,
